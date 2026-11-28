@@ -27,10 +27,24 @@ const fn grey(value: u8) -> Color32 {
 }
 
 pub fn palette(dark: bool) -> Palette {
+    if cfg!(windows) {
+        return windows_palette(dark);
+    }
     if dark {
         Palette { content: grey(0x1e), bar: grey(0x1e), capsule: grey(0x38), capsule_on: grey(0x4c), secondary: grey(0x9a), separator: grey(0x39), danger: Color32::from_rgb(0xff, 0x42, 0x45), card: grey(0x26), hover: grey(0x30) }
     } else {
         Palette { content: grey(0xff), bar: grey(0xff), capsule: grey(0xec), capsule_on: grey(0xdc), secondary: grey(0x80), separator: grey(0xe6), danger: Color32::from_rgb(0xff, 0x38, 0x3c), card: grey(0xf4), hover: grey(0xec) }
+    }
+}
+
+/// Windows: File Explorer's own colours, read from pictures of it on Windows 11 in each mode (2026-11-28): the
+/// content #191919 / white, the status bar #1c1c1c, the selected row #333333 / #d9d9d9, the pane line #2b2b2b; the
+/// red is Windows' own "critical" colour. Only colours change; the shapes stay the Mac's.
+fn windows_palette(dark: bool) -> Palette {
+    if dark {
+        Palette { content: grey(0x19), bar: grey(0x19), capsule: grey(0x2d), capsule_on: grey(0x38), secondary: grey(0x9d), separator: grey(0x2b), danger: Color32::from_rgb(0xff, 0x99, 0xa4), card: grey(0x20), hover: grey(0x33) }
+    } else {
+        Palette { content: grey(0xff), bar: grey(0xff), capsule: grey(0xf6), capsule_on: grey(0xe5), secondary: grey(0x76), separator: grey(0xe5), danger: Color32::from_rgb(0xc4, 0x2b, 0x1c), card: grey(0xf7), hover: grey(0xd9) }
     }
 }
 
@@ -69,6 +83,20 @@ fn visuals(dark: bool) -> egui::Visuals {
         widget.expansion = 0.0;
     }
     v.widgets.noninteractive.corner_radius = radius;
+    if cfg!(windows) {
+        // Explorer's text, sheets, field and second-row colours, and Windows' default blue for selections and links.
+        let label = if dark { grey(0xff) } else { grey(0x1a) };
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, label);
+        for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+            w.fg_stroke = Stroke::new(1.0, label);
+            w.bg_stroke = Stroke::new(1.0, if dark { grey(0x3c) } else { grey(0xd1) });
+        }
+        v.window_fill = if dark { grey(0x20) } else { grey(0xf9) };
+        v.text_edit_bg_color = Some(if dark { grey(0x2d) } else { grey(0xff) });
+        v.faint_bg_color = if dark { grey(0x1d) } else { grey(0xfa) };
+        v.hyperlink_color = if dark { Color32::from_rgb(0x99, 0xeb, 0xff) } else { Color32::from_rgb(0x00, 0x3e, 0x92) };
+        v.selection.bg_fill = if dark { Color32::from_rgb(0x00, 0x5f, 0xb8) } else { Color32::from_rgb(0x00, 0x67, 0xc0) };
+    }
     v
 }
 

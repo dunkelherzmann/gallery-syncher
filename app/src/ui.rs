@@ -29,7 +29,11 @@ const SELECT_ALL: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, K
 const DESELECT_ALL: KeyboardShortcut = KeyboardShortcut::new(Modifiers { shift: true, ..Modifiers::COMMAND }, Key::A);
 const KEEP_ON_TOP: KeyboardShortcut = KeyboardShortcut::new(Modifiers { alt: true, ..Modifiers::COMMAND }, Key::T);
 const SETTINGS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Comma);
+/// Help: ⌘? on the Mac, F1 on Windows and Linux (each system's own key for it).
+#[cfg(target_os = "macos")]
 const HELP: KeyboardShortcut = KeyboardShortcut::new(Modifiers { shift: true, ..Modifiers::COMMAND }, Key::Slash);
+#[cfg(not(target_os = "macos"))]
+const HELP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F1);
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
 const OPEN_DEST: KeyboardShortcut = KeyboardShortcut::new(Modifiers { shift: true, ..Modifiers::COMMAND }, Key::O);
 
@@ -418,7 +422,12 @@ impl AppState {
         egui::Panel::bottom("footer").frame(frame(palette.bar).inner_margin(egui::Margin::symmetric(14, 10))).show(ui, |ui| self.footer(ui, &mut command));
         egui::CentralPanel::default().frame(frame(palette.content).inner_margin(egui::Margin::symmetric(14, 10))).show(ui, |ui| {
             self.route_row(ui, &mut command);
-            if self.settings.from == SourceKind::Photos {
+            if self.settings.from == SourceKind::Photos && cfg!(windows) {
+                // iCloud for Windows has no edited originals to offer: the notice alone.
+                ui.add_space(4.0);
+                let extra = self.notice().map(|n| format!(" {n}")).unwrap_or_default();
+                notice_line(ui, &format!("Files kept only in iCloud are downloaded first.{extra}"));
+            } else if self.settings.from == SourceKind::Photos {
                 // The iCloud notice, with its one option (design/layout.md, notice line).
                 ui.add_space(4.0);
                 let mut extra = self.notice().map(|n| format!(" {n}")).unwrap_or_default();
@@ -1036,6 +1045,10 @@ impl AppState {
                     }
                 }
                 SourceKind::Immich => self.album_picker(ui, running),
+                SourceKind::Photos if cfg!(windows) => {
+                    ui.label(RichText::new("iCloud for Windows folder").color(theme::of(ui).secondary))
+                        .on_hover_text("The Photos folder of iCloud for Windows (Pictures\\iCloud Photos\\Photos), which it keeps in step with iCloud Photos.");
+                }
                 SourceKind::Photos => {
                     ui.label(RichText::new("Photos library on this Mac").color(theme::of(ui).secondary))
                         .on_hover_text("The Photos library, which Photos keeps in step with iCloud Photos. macOS asks once for access.");
@@ -1087,7 +1100,10 @@ impl AppState {
                 self.settings.to = to;
                 self.route_changed();
             }
-            if self.settings.to == DestKind::Photos {
+            if self.settings.to == DestKind::Photos && cfg!(windows) {
+                ui.label(RichText::new("iCloud for Windows folder").color(theme::of(ui).secondary))
+                    .on_hover_text("Files go into the Photos folder of iCloud for Windows, which uploads them to iCloud Photos. Only what is inside each file goes with it: albums and favourites need the Mac.");
+            } else if self.settings.to == DestKind::Photos {
                 ui.label(RichText::new("Albums named as at the source").color(theme::of(ui).secondary))
                     .on_hover_text("Each album at the source becomes a Photos album of the same name; missing ones are made.");
             }
@@ -2027,11 +2043,15 @@ fn chevron(ui: &egui::Ui, c: egui::Pos2, colour: Color32) {
 
 /// A path with `~` for the home folder.
 pub fn tilde(p: &std::path::Path) -> String {
-    let home = std::env::var("HOME").unwrap_or_default();
-    let s = p.display().to_string();
-    match s.strip_prefix(&home) {
-        Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => format!("~{rest}"),
-        _ => s,
+    let home = gs_core::route::home().map(|h| h.display().to_string()).unwrap_or_default();
+    tilde_in(&p.display().to_string(), &home)
+}
+
+fn tilde_in(s: &str, home: &str) -> String {
+    let home = home.trim_end_matches(['/', '\\']);
+    match s.strip_prefix(home) {
+        Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with(['/', '\\'])) => format!("~{rest}"),
+        _ => s.to_string(),
     }
 }
 
@@ -2249,6 +2269,16 @@ mod tests {
         assert_eq!(host("http://10.0.0.5:2283"), "10.0.0.5");
         assert_eq!(short_reason("Failed after 3 tries. The server answered 413: Request Entity Too Large"), "server answered 413 (too large)");
         assert_eq!(short_reason("Failed after 3 tries. Failed: disk full"), "Failed: disk full");
+    }
+
+    #[test]
+    fn the_home_folder_shows_as_a_tilde() {
+        assert_eq!(tilde_in("/Users/me/Pictures", "/Users/me"), "~/Pictures");
+        assert_eq!(tilde_in("/Users/me", "/Users/me/"), "~");
+        assert_eq!(tilde_in("/Users/meg/x", "/Users/me"), "/Users/meg/x");
+        assert_eq!(tilde_in(r"C:\Users\me\Pictures", r"C:\Users\me"), r"~\Pictures");
+        assert_eq!(tilde_in(r"D:\Photos", r"C:\Users\me"), r"D:\Photos");
+        assert_eq!(tilde_in("/x", ""), "/x");
     }
 
     #[test]

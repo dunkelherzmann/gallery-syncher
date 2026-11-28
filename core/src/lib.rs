@@ -4,6 +4,7 @@ pub mod albums;
 pub mod asset;
 pub mod folder;
 pub mod google;
+pub mod icloud_folder;
 pub mod immich;
 pub mod immich_route;
 pub mod local_ai;
