@@ -24,6 +24,11 @@ findings fnd_1–17).
 - Tests: `scripts/check.sh` (gitleaks, cargo audit, tests, clippy). Live tests (`core/tests/live_*.rs`) use the test
   server from untracked `scripts/hosts.env`; they skip without it.
 - Server quirk: with `sidecarData`, don't send the `filename` field (the server checks the sidecar's type against it).
+- Also done: `core/src/photos.rs` (PhotoKit source and destination; Live pairs, edited originals, albums;
+  reading checked read-only on Herbert's library through the installed app, started with `open` so macOS asks in
+  Gallery Syncher's name), `albums.rs` (trips/events; plan and create, marked "Made by Gallery Syncher"),
+  `local_ai.rs` (OpenAI-compatible local model names albums), `app/src/mcp.rs` (MCP server; checked with Claude
+  Code). The window snapshots never touch Photos: a test that could rescan sets `state = None`.
 - Herbert chose PhotoKit testing: read-only on his library, writes only in a second macOS user ("Gallery Test").
   The small sheet mockups are approved (design/reviews.md). Waiting on him: the Google Cloud project.
 - Next: PhotoKit (iCloud) both ways, Takeout from Drive, Google Photos upload, the other pairs, `.app` install.

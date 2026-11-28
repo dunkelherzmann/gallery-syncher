@@ -171,16 +171,22 @@ follow the system.
 ## 5. Command line and MCP
 
 The same core as `gallery-syncher` on the command line: `servers`, `login <url> --email <email>`, `logout`,
-`use <name>`, `scan`, `upload <folder>`, `download <folder>` (`--album`, repeatable), `transfer --from <place>
---to <place>` for any route, and `status`, each with `--json`. Places are written `folder:<path>`, `immich` or
-`immich:<album>,<album>` or `takeout:<archive>,<archive>` (a source only); `import-takeout <archive>...` sends a
-Takeout to the current server. Passwords never go on the command line: the Administrator Password comes from
-`GALLERY_SYNCHER_PASSWORD` or a prompt, the Immich password from `IMMICH_PASSWORD` or a prompt.
-`GALLERY_SYNCHER_DATA` points the app at another data folder (the tests use a private one). Exit codes: 0 done,
-1 an error, 2 wrong usage, 3 some files failed. A new Administrator Password needs at least 8 characters.
-`import-apple-export <path>`,
-`photos-to-immich`, `immich-to-photos` and `immich-to-google` come with their routes. A built-in MCP server
-exposes the same commands. The feature tests use them.
+`use <name>`, `scan`, `upload <folder>`, `download <folder>` (`--album`, repeatable), `import-takeout
+<archive>...`, `photos-to-immich`, `immich-to-photos`, `transfer --from <place> --to <place>` for any route,
+`albums` (automatic albums: `albums create [--name <name>]...`, `albums skip --name <name>`), `mcp`, and `status`,
+each with `--json`. Moving commands take `--limit <n>` to move only the first n files. Places are written
+`folder:<path>`, `immich`, `immich:<album>,<album>`, `photos` (the Mac's Photos library; `photos:edited-originals`
+also sends the original of each edited photo) or `takeout:<archive>,<archive>` (a source only). Passwords never
+go on the command line: the Administrator Password comes from `GALLERY_SYNCHER_PASSWORD` or a prompt, the Immich
+password from `IMMICH_PASSWORD` or a prompt. `GALLERY_SYNCHER_DATA` points the app at another data folder (the
+tests use a private one). Exit codes: 0 done, 1 an error, 2 wrong usage, 3 some files failed. A new
+Administrator Password needs at least 8 characters. `import-apple-export <path>` and `immich-to-google` come with
+their routes.
+
+`gallery-syncher mcp` is the built-in MCP server (stdio, one JSON-RPC message per line) for automatic albums:
+`suggest_albums`, `create_albums` (with optional new names) and `skip_album`. Set up in Claude Code with
+`claude mcp add gallery-syncher -e GALLERY_SYNCHER_PASSWORD=… -- gallery-syncher mcp`. The feature tests use the
+commands and the MCP server.
 
 ## 6. Data
 
