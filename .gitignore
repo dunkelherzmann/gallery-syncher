@@ -4,3 +4,6 @@ target/
 scripts/hosts.env
 .build/
 dist/
+app/tests/snapshots/*.diff.png
+app/tests/snapshots/*.old.png
+app/tests/snapshots/*.new.png

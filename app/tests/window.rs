@@ -323,7 +323,7 @@ fn running_work() -> Work {
     ];
     let job = Job::new(items);
     job.bytes.store(184_000_000, Ordering::Relaxed);
-    Work { job, source: None, dest: None, started: (0, 8) }
+    Work { job, source: None, dest: None, started: (0, 8), reading: Default::default() }
 }
 
 fn frozen() -> Instant {
@@ -391,7 +391,7 @@ fn icloud_photos_to_immich_ready() {
                 row("IMG_0003.JPG", Kind::Photo, 4_200_000),
                 row("IMG_0005.MOV", Kind::Video, 96_000_000),
             ];
-            s.work = Some(Work { job: Job::new(items), source: None, dest: None, started: (0, 0) });
+            s.work = Some(Work { job: Job::new(items), source: None, dest: None, started: (0, 0), reading: Default::default() });
             s.phase = Phase::Ready;
         });
         h.run_ok();
@@ -403,6 +403,53 @@ fn icloud_photos_to_immich_ready() {
         h.run_ok();
         assert!(st(&h).settings.edited_originals, "the option is remembered");
         assert!(st(&h).work.is_none(), "the rescan stopped before reading Photos");
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
+}
+
+/// A source halfway through its archives, as the Takeout mockup shows the footer while reading.
+struct Reading;
+
+impl gs_core::transfer::Source for Reading {
+    fn describe(&self) -> String {
+        "3 Takeout archives".into()
+    }
+    fn list(&self) -> Result<Vec<Asset>, String> {
+        Ok(vec![])
+    }
+    fn progress(&self) -> Option<(String, String, f32)> {
+        Some(("Reading archive 2 of 3 · takeout-002.zip".into(), "Matching photos with their JSON files".into(), 0.66))
+    }
+    fn sha1(&self, _: &Asset, _: &std::sync::Mutex<gs_core::state::State>) -> Option<String> {
+        None
+    }
+    fn fetch(&self, _: &Asset, _: &Path, _: &std::sync::Arc<std::sync::atomic::AtomicU64>) -> Result<PathBuf, String> {
+        Err("not here".into())
+    }
+}
+
+#[test]
+fn the_footer_says_which_archive_is_being_read() {
+    let mut results = egui_kittest::SnapshotResults::default();
+    for (theme, mode) in THEMES {
+        let d = folder(&format!("reading-{mode}"));
+        let mut h = window(theme, d.join("data"), |s| {
+            s.settings.from = SourceKind::Takeout;
+            s.settings.takeout = vec!["/x/takeout-001.zip".into(), "/x/takeout-002.zip".into(), "/x/takeout-003.zip".into()];
+            s.settings.to = DestKind::Immich;
+            s.server_state = ServerState::SignedIn("Home server".into());
+            s.rescan = false;
+            let reading: std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<dyn gs_core::transfer::Source>>>> = Default::default();
+            *reading.lock().unwrap() = Some(std::sync::Arc::new(Reading));
+            s.work = Some(Work { job: Job::new(vec![]), source: None, dest: None, started: (0, 0), reading });
+            s.phase = Phase::Reading;
+        });
+        h.run_ok();
+        shows(&h, "Reading archive 2 of 3 · takeout-002.zip");
+        shows(&h, "Matching photos with their JSON files");
+        away(&mut h);
+        picture(&mut h, &format!("takeout-reading-{mode}"));
         results.extend_harness(&mut h);
     }
     results.unwrap();

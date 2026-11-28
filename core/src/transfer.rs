@@ -41,6 +41,10 @@ pub trait Source: Send + Sync {
     fn notes(&self) -> Vec<String> {
         Vec::new()
     }
+    /// While listing: what is being read (shown at the footer's left), the step (at its right) and how far, 0–1.
+    fn progress(&self) -> Option<(String, String, f32)> {
+        None
+    }
     /// The SHA-1 when the source can tell it cheaply (a file to hash, a server that knows it).
     fn sha1(&self, asset: &Asset, state: &Mutex<State>) -> Option<String>;
     /// A local file with the asset's bytes: the file itself, or a copy fetched into `scratch`.

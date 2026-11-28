@@ -240,6 +240,8 @@ pub struct Work {
     pub dest: Option<Arc<dyn Destination>>,
     /// Done count when Start was pressed, and how many were to go.
     pub started: (usize, usize),
+    /// The source as soon as it exists, so the footer can say how far its reading has got.
+    pub reading: Arc<Mutex<Option<Arc<dyn Source>>>>,
 }
 
 /// A server signed in to, with its albums, or why not.
@@ -558,7 +560,8 @@ impl AppState {
             return;
         }
         let job = Job::new(Vec::new());
-        self.work = Some(Work { job: job.clone(), source: None, dest: None, started: (0, 0) });
+        let reading = Arc::new(Mutex::new(None));
+        self.work = Some(Work { job: job.clone(), source: None, dest: None, started: (0, 0), reading: reading.clone() });
         self.phase = Phase::Reading;
         let (tx, rx) = channel();
         self.scan_rx = Some(rx);
@@ -567,6 +570,7 @@ impl AppState {
         std::thread::spawn(move || {
             let r = (|| -> ScanResult {
                 let source = route::source(&from, server.as_ref())?;
+                *reading.lock().unwrap() = Some(source.clone());
                 let dest = route::destination(&to, server.as_ref(), &scratch)?;
                 let items = transfer::plan(&*source)?;
                 *job.items.lock().unwrap() = items;
@@ -1133,7 +1137,8 @@ impl AppState {
     }
 
     fn summary(&self, ui: &mut egui::Ui) {
-        let s = self.summary_now();
+        // Nothing counted yet while the source is still being read.
+        let s = self.summary_now().filter(|s| self.phase != Phase::Reading || s.photos + s.videos > 0);
         let figures: [(&str, Option<String>, &str); 5] = [
             ("Photos", s.as_ref().map(|s| count(s.photos)), "Photos found at the source."),
             ("Videos", s.as_ref().map(|s| count(s.videos)), "Videos found at the source."),
@@ -1363,12 +1368,19 @@ impl AppState {
         ui.painter().galley(at.min, g, palette.secondary);
         let r = ui.interact(at, ui.scope_id().with("empty"), Sense::hover());
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
-        if matches!(self.settings.from, SourceKind::Folder | SourceKind::Takeout) && !self.running() {
+        if matches!(self.settings.from, SourceKind::Folder | SourceKind::Takeout) && !self.running() && self.phase != Phase::Reading {
             let b = ui.put(egui::Rect::from_center_size(c + vec2(0.0, 38.0), vec2(90.0, 26.0)), Button::new("Choose…"));
             if b.on_hover_text("Choose the folder to read. You can also drop a folder on the window.").clicked() {
                 *command = Some(Command::ChooseSource);
             }
         }
+    }
+
+    /// The source's own account of its reading (the Takeout archives), while a scan reads it.
+    fn reading_progress(&self) -> Option<(String, String, f32)> {
+        let w = self.work.as_ref()?;
+        let source = w.reading.lock().unwrap().clone()?;
+        source.progress()
     }
 
     fn can_start(&self) -> bool {
@@ -1390,7 +1402,12 @@ impl AppState {
             (Some(w), Some(s)) if matches!(self.phase, Phase::Running | Phase::Finished(_)) => (s.done.saturating_sub(w.started.0), w.started.1),
             _ => (0, summary.as_ref().map(|s| s.to_transfer).unwrap_or(0)),
         };
-        let fraction = if to_go == 0 { 0.0 } else { done_now as f32 / to_go as f32 };
+        let reading = if self.phase == Phase::Reading { self.reading_progress() } else { None };
+        let fraction = match &reading {
+            Some((_, _, f)) => *f,
+            None if to_go == 0 => 0.0,
+            None => done_now as f32 / to_go as f32,
+        };
         let mut error = false;
         let words = match &self.phase {
             Phase::Idle(None) => "Nothing to transfer yet".to_string(),
@@ -1399,6 +1416,7 @@ impl AppState {
                 error = self.state.is_none();
                 e.clone()
             }
+            Phase::Reading if self.reading_progress().is_some() => self.reading_progress().map(|p| p.0).unwrap_or_default(),
             Phase::Reading => {
                 let c = self.work.as_ref().map(|w| w.job.counts()).unwrap_or([0; 5]);
                 let n: usize = c.iter().sum();
@@ -1422,7 +1440,7 @@ impl AppState {
                 let left = self.work.as_ref().map(|w| w.job.items.lock().unwrap().iter().filter(|i| i.selected && matches!(i.status, Status::Waiting | Status::Active(..))).map(|i| i.asset.size).sum::<u64>()).unwrap_or(0);
                 format!("{}/s · {}", size(bps as u64), time_left(left as f64 / bps))
             }
-            _ => String::new(),
+            _ => reading.map(|r| r.1).unwrap_or_default(),
         };
         ui.horizontal(|ui| {
             let left_width = (ui.available_width() * 0.55).max(300.0);

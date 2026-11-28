@@ -99,6 +99,8 @@ pub struct TakeoutSource {
     tar_media: Mutex<HashMap<PathBuf, HashSet<usize>>>,
     tars: Mutex<HashMap<PathBuf, Sender<TarRequest>>>,
     notes: Mutex<Vec<String>>,
+    /// The footer's line while the archives are read.
+    reading: Mutex<Option<(String, String, f32)>>,
 }
 
 impl TakeoutSource {
@@ -115,6 +117,7 @@ impl TakeoutSource {
             tar_media: Mutex::new(HashMap::new()),
             tars: Mutex::new(HashMap::new()),
             notes: Mutex::new(Vec::new()),
+            reading: Mutex::new(None),
         }
     }
 
@@ -371,11 +374,24 @@ impl Source for TakeoutSource {
         self.notes.lock().unwrap().clone()
     }
 
+    fn progress(&self) -> Option<(String, String, f32)> {
+        self.reading.lock().unwrap().clone()
+    }
+
     fn list(&self) -> Result<Vec<Asset>, String> {
         let mut entries = Vec::new();
-        for input in &self.inputs {
-            self.read_input(input, &mut entries)?;
+        let n = self.inputs.len();
+        for (k, input) in self.inputs.iter().enumerate() {
+            let name = input.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+            let what = if input.is_dir() { "folder" } else { "archive" };
+            *self.reading.lock().unwrap() = Some((format!("Reading {what} {} of {n} · {name}", k + 1), "Reading the files".into(), k as f32 / n as f32));
+            let r = self.read_input(input, &mut entries);
+            if r.is_err() {
+                *self.reading.lock().unwrap() = None;
+            }
+            r?;
         }
+        *self.reading.lock().unwrap() = Some((format!("Read {n} {}", if n == 1 { "archive" } else { "archives" }), "Matching photos with their JSON files".into(), 1.0));
         // One Takeout may be split over several archives: a folder's files are gathered from all of them.
         let mut dirs: Vec<String> = Vec::new();
         let mut by_dir: HashMap<String, Vec<Entry>> = HashMap::new();
@@ -487,6 +503,7 @@ impl Source for TakeoutSource {
             ));
         }
         *self.notes.lock().unwrap() = notes;
+        *self.reading.lock().unwrap() = None;
         Ok(out)
     }
 
