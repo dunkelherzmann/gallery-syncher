@@ -747,3 +747,42 @@ fn a_sheet_keeps_the_pointer_from_the_window_behind_it() {
     h.run_steps(50);
     assert_eq!(h.query_all_by_label("No folder chosen").count(), 1, "nor from a path field behind it");
 }
+
+/// Windows: from Immich to iCloud Photos, which is the iCloud for Windows folder there. The slot says so and the
+/// notice line names what stays behind. Made-up rows; nothing is written.
+#[cfg(windows)]
+#[test]
+fn immich_to_icloud_for_windows_names_what_stays_behind() {
+    let mut results = egui_kittest::SnapshotResults::default();
+    for (theme, mode) in THEMES {
+        let d = folder(&format!("icloud-windows-{mode}"));
+        let mut h = window(theme, d.join("data"), |s| {
+            s.settings.from = SourceKind::Immich;
+            s.settings.to = DestKind::Photos;
+            s.state = None;
+            s.server_state = ServerState::SignedIn("Home server".into());
+            s.rescan = false;
+            let row = |name: &str, kind, size, album: &str, favorite| {
+                let mut a = asset(name, "", kind, size);
+                a.albums = vec![album.to_string()];
+                a.favorite = favorite;
+                Item { asset: a, selected: true, status: Status::Waiting, sha1: None, sent_as: None }
+            };
+            let items = vec![
+                row("IMG_0101.HEIC", Kind::Photo, 2_600_000, "Lisbon, May 2024", true),
+                row("IMG_0102.HEIC", Kind::Photo, 3_100_000, "Lisbon, May 2024", false),
+                row("IMG_0103.MOV", Kind::Video, 48_000_000, "Lisbon, May 2024", false),
+            ];
+            let dest = gs_core::icloud_folder::ICloudFolderDestination { root: d.join("iCloud Photos"), scratch: d.join("scratch") };
+            s.work = Some(Work { job: Job::new(items), source: None, dest: Some(std::sync::Arc::new(dest)), started: (0, 0), reading: Default::default() });
+            s.phase = Phase::Ready;
+        });
+        h.run_ok();
+        shows(&h, "iCloud for Windows folder");
+        shows(&h, "iCloud for Windows keeps only what is inside each file, so albums and favourites stay behind; they need the Mac.");
+        away(&mut h);
+        picture(&mut h, &format!("icloud-windows-to-{mode}"));
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
+}

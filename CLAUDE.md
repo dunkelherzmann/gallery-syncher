@@ -39,6 +39,16 @@ findings fnd_1–17).
   The small sheet mockups are approved (design/reviews.md). Waiting on him: the Google Cloud project.
 - Next: PhotoKit (iCloud) both ways, Takeout from Drive, Google Photos upload, the other pairs, `.app` install.
 
+## Windows port (branch `windows-port`)
+- Built and tested on the Windows worker through Master Control, in `C:\Users\Usuario\Projects\gallery-syncher-windows`
+  (a clone of a git bundle: the repo has no remote; untracked `scripts\hosts.env` copied there). There:
+  `cargo test --workspace`, and `windows\scripts\build.ps1 [-Install]`: `dist\Gallery Syncher.exe` (the window, no
+  console: `app/src/bin/gallery-syncher-window.rs`) and `gallery-syncher.exe` (commands), copied to the Desktop;
+  `-Install` puts both in Program Files with a Start menu entry and an Installed apps entry (`uninstall.ps1`).
+- Colours: File Explorer's, sampled on the worker (`theme.rs` `explorer`); shapes stay the Mac's. Snapshots in
+  `app/tests/snapshots-windows`. iCloud Photos there is the iCloud for Windows folder (`core/src/icloud_folder.rs`).
+- `app/build.rs` embeds `windows/app.ico` (from `icon/make.sh`, via `icon/ico.py`) and the version.
+
 ## Icon
 - `icon/icon.svg` (64 px and up) and `icon/icon-small.svg` (16 and 32 px) are the sources; `icon/make.sh` draws
   `app/assets/icon-*.png` from them and `macos/scripts/build.sh` builds the `.icns`. Edit the SVGs, never the PNGs.

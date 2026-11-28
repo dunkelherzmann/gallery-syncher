@@ -57,6 +57,23 @@ The Administrator Password that locks the saved sign-ins comes from GALLERY_SYNC
 The Immich password for login comes from IMMICH_PASSWORD, or is asked for; it is never saved.
 ";
 
+/// The help, with iCloud Photos as this system reaches it: on Windows, the iCloud for Windows folder.
+fn help() -> String {
+    if !cfg!(windows) {
+        return HELP.to_string();
+    }
+    let swaps = [
+        ("Immich and the Mac's\nPhotos library (iCloud Photos), and from a Google Takeout.", "Immich and iCloud Photos\n(the iCloud for Windows folder), and from a Google Takeout or Apple's export."),
+        ("Upload the Mac's Photos library (iCloud Photos) to the current server, with\n                               albums, favourites and Live Photos.", "Upload the iCloud for Windows Photos folder (iCloud Photos) to the current\n                               server."),
+        ("Import from the current server into the Photos library (--album as for download).", "Copy from the current server into the iCloud for Windows Photos folder,\n                               which uploads it to iCloud Photos (--album as for download)."),
+        ("photos (photos:edited-originals also sends the\n                               original of each edited photo)", "photos (the iCloud for Windows\n                               folder)"),
+    ];
+    swaps.iter().fold(HELP.to_string(), |h, (mac, win)| {
+        debug_assert!(h.contains(mac), "help text moved: {mac}");
+        h.replace(mac, win)
+    })
+}
+
 struct Args {
     command: String,
     positional: Vec<String>,
@@ -155,7 +172,10 @@ type Out = Result<(Value, String, i32), Fail>;
 fn dispatch(a: Args) -> Out {
     let data = DataDir::default_location();
     match a.command.as_str() {
-        "help" => Ok((json!({ "help": HELP }), HELP.trim_end().into(), 0)),
+        "help" => {
+            let help = help();
+            Ok((json!({ "help": help }), help.trim_end().into(), 0))
+        }
         "servers" => servers(&data, &a),
         "login" => login(&data, &a),
         "logout" => logout(&data, &a),

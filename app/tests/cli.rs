@@ -218,3 +218,36 @@ fn live_albums_and_the_mcp_server_answer_from_the_test_server() {
     drop(input);
     assert!(child.wait().unwrap().success());
 }
+
+/// Windows: bare paths with a drive letter are folders, and `photos` is the iCloud for Windows folder (here in a
+/// test user folder: USERPROFILE points at the test's own folder).
+#[cfg(windows)]
+#[test]
+fn windows_paths_and_the_icloud_for_windows_folder() {
+    let d = tempfile::tempdir().unwrap();
+    let help = String::from_utf8_lossy(&gs(d.path(), &["help"], &[]).stdout).to_string();
+    assert!(help.contains("iCloud for Windows") && !help.contains("Mac's"), "{help}");
+    let src = d.path().join("src");
+    jpeg(&src, "a.jpg");
+    let profile = d.path().join("profile");
+    let user = [("USERPROFILE", profile.to_str().unwrap())];
+    let src_text = src.display().to_string();
+    assert!(src_text.contains(":\\"), "a Windows path: {src_text}");
+    // Not set up yet.
+    let o = gs(d.path(), &["transfer", "--from", &src_text, "--to", "photos"], &user);
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("iCloud for Windows isn't set up"), "{}", String::from_utf8_lossy(&o.stderr));
+    let icloud = profile.join("Pictures").join("iCloud Photos").join("Photos");
+    std::fs::create_dir_all(&icloud).unwrap();
+    let o = gs(d.path(), &["transfer", "--from", &src_text, "--to", "photos", "--json"], &user);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(json(&o)["summary"]["done"], 1);
+    assert!(icloud.join("a.jpg").is_file());
+    let o = gs(d.path(), &["transfer", "--from", &src_text, "--to", "photos", "--json"], &user);
+    assert_eq!(json(&o)["summary"]["already_there"], 1, "remembered and still there");
+    // And back out of it, by its bare path.
+    let out = d.path().join("out");
+    let o = gs(d.path(), &["transfer", "--from", "photos", "--to", &out.display().to_string(), "--json"], &user);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(out.join("a.jpg").is_file());
+}
