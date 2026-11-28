@@ -29,6 +29,9 @@ const SELECT_ALL: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, K
 const DESELECT_ALL: KeyboardShortcut = KeyboardShortcut::new(Modifiers { shift: true, ..Modifiers::COMMAND }, Key::A);
 const KEEP_ON_TOP: KeyboardShortcut = KeyboardShortcut::new(Modifiers { alt: true, ..Modifiers::COMMAND }, Key::T);
 const SETTINGS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Comma);
+/// The footer's short line when iCloud Photos is chosen on Windows without iCloud for Windows.
+const ICLOUD_MISSING: &str = "iCloud for Windows isn't set up on this PC.";
+
 /// Help: ⌘? on the Mac, F1 on Windows and Linux (each system's own key for it).
 #[cfg(target_os = "macos")]
 const HELP: KeyboardShortcut = KeyboardShortcut::new(Modifiers { shift: true, ..Modifiers::COMMAND }, Key::Slash);
@@ -276,6 +279,8 @@ enum SignInReply {
 
 pub struct AppState {
     pub data: DataDir,
+    /// Windows: where iCloud for Windows keeps iCloud Photos, or why it can't be used (the tests set their own).
+    pub icloud_check: fn() -> Result<PathBuf, String>,
     pub settings: Settings,
     /// The open vault: its password and what it holds.
     pub vault: Option<(String, Secrets)>,
@@ -316,6 +321,7 @@ impl AppState {
         theme::install(ctx);
         AppState {
             data,
+            icloud_check: gs_core::icloud_folder::this_pc,
             settings: Settings::default(),
             vault: None,
             server: None,
@@ -440,7 +446,13 @@ impl AppState {
         egui::Panel::bottom("footer").frame(frame(palette.bar).inner_margin(egui::Margin::symmetric(14, 10))).show(ui, |ui| self.footer(ui, &mut command));
         egui::CentralPanel::default().frame(frame(palette.content).inner_margin(egui::Margin::symmetric(14, 10))).show(ui, |ui| {
             self.route_row(ui, &mut command);
-            if self.settings.from == SourceKind::Photos && cfg!(windows) {
+            let icloud_chosen = self.settings.from == SourceKind::Photos || self.settings.to == DestKind::Photos;
+            let icloud_missing = if cfg!(windows) && icloud_chosen { (self.icloud_check)().err() } else { None };
+            if let Some(why) = icloud_missing {
+                // Windows without iCloud for Windows: the whole reason, with how to set it up, wrapped.
+                ui.add_space(4.0);
+                notice_line(ui, &why);
+            } else if self.settings.from == SourceKind::Photos && cfg!(windows) {
                 // iCloud for Windows has no edited originals to offer: the notice alone.
                 ui.add_space(4.0);
                 let extra = self.notice().map(|n| format!(" {n}")).unwrap_or_default();
@@ -554,6 +566,10 @@ impl AppState {
             DestKind::Immich => Place::Immich(vec![]),
             DestKind::Photos => Place::Photos(false),
         };
+        if cfg!(windows) && (from.same_kind(&Place::Photos(false)) || to.same_kind(&Place::Photos(false))) && (self.icloud_check)().is_err() {
+            // The notice line says why and how to set it up (icloud_notice).
+            return Err(Some(ICLOUD_MISSING.to_string()));
+        }
         if (from.needs_server() || to.needs_server()) && self.server.is_none() {
             return Err(Some(match &self.server_state {
                 ServerState::Connecting(_) => "Connecting to the server…".to_string(),

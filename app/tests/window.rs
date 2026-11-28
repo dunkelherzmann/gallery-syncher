@@ -387,6 +387,8 @@ fn icloud_photos_to_immich_ready() {
         let mut h = window(theme, d.join("data"), |s| {
             s.settings.from = SourceKind::Photos;
             s.settings.to = DestKind::Immich;
+            // Windows: iCloud for Windows set up (its folder is never read here).
+            s.icloud_check = || Ok(PathBuf::from("Photos"));
             // No record of past transfers: a rescan (the option below starts one) stops before reading Photos.
             s.state = None;
             s.server_state = ServerState::SignedIn("Home server".into());
@@ -760,6 +762,7 @@ fn immich_to_icloud_for_windows_names_what_stays_behind() {
         let mut h = window(theme, d.join("data"), |s| {
             s.settings.from = SourceKind::Immich;
             s.settings.to = DestKind::Photos;
+            s.icloud_check = || Ok(PathBuf::from("Photos"));
             s.state = None;
             s.server_state = ServerState::SignedIn("Home server".into());
             s.rescan = false;
@@ -799,13 +802,15 @@ fn windows_from_list_and_icloud_not_set_up() {
         let src = d.join("Pictures");
         std::fs::create_dir_all(&src).unwrap();
         std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/sample.jpg"), src.join("IMG_0001.jpg")).unwrap();
-        std::env::set_var("USERPROFILE", d.join("profile"));
         let mut h = window(theme, d.join("data"), move |s| {
+            s.icloud_check = || gs_core::icloud_folder::check(Path::new(r"C:\Users\me\Pictures\iCloud Photos\Photos"));
             s.settings.from_folder = Some(src.clone());
             s.settings.to = DestKind::Photos;
             s.rescan = true;
         });
-        wait(&mut h, "the reason iCloud can't be used", |s| matches!(&s.phase, Phase::Idle(Some(e)) if e.contains("iCloud for Windows isn't set up")));
+        wait(&mut h, "the reason iCloud can't be used", |s| matches!(&s.phase, Phase::Idle(Some(e)) if e == "iCloud for Windows isn't set up on this PC."));
+        // The whole reason, with how to set it up, on the notice line.
+        assert!(h.query_all_by_label_contains("Install iCloud for Windows from the Microsoft Store and turn on Photos.").count() > 0);
         away(&mut h);
         picture(&mut h, &format!("icloud-not-set-up-{mode}"));
         // The From picker: the first picker in the window (To is the second).

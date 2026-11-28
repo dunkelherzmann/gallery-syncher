@@ -22,7 +22,12 @@ pub fn photos_folder(profile: &Path) -> PathBuf {
 /// This user's iCloud for Windows Photos folder, or why it can't be used.
 pub fn this_pc() -> Result<PathBuf, String> {
     let profile = std::env::var_os("USERPROFILE").map(PathBuf::from).ok_or("The user folder isn't known (USERPROFILE is not set).")?;
-    let folder = photos_folder(&profile);
+    check(&photos_folder(&profile))
+}
+
+/// The folder when it is there, or why iCloud Photos can't be used without it.
+pub fn check(folder: &Path) -> Result<PathBuf, String> {
+    let folder = folder.to_path_buf();
     if folder.is_dir() {
         Ok(folder)
     } else {
