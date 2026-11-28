@@ -1,0 +1,133 @@
+//! Places a transfer can start from or go to, written as text for the command line (`folder:~/Pictures`,
+//! `immich`, `immich:Beach,Family`) and turned into the engine's sources and destinations.
+
+use crate::folder::{FolderDestination, FolderSource};
+use crate::immich::Server;
+use crate::immich_route::{ImmichDestination, ImmichSource};
+use crate::transfer::{Destination, Item, Source, Status};
+use crate::asset::Kind;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Place {
+    Folder(PathBuf),
+    /// The current Immich server; album names to read (empty: everything). As a destination the albums are ignored:
+    /// files go into albums named as at the source.
+    Immich(Vec<String>),
+}
+
+impl Place {
+    /// `folder:<path>` (or a bare path), `immich`, `immich:<album>,<album>`.
+    pub fn parse(text: &str) -> Result<Place, String> {
+        let (kind, rest) = text.split_once(':').unwrap_or((text, ""));
+        match kind {
+            "immich" => Ok(Place::Immich(rest.split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect())),
+            "folder" if !rest.is_empty() => Ok(Place::Folder(expand(rest))),
+            _ if text.contains('/') || text.starts_with('.') || text.starts_with('~') => Ok(Place::Folder(expand(text))),
+            _ => Err(format!("\"{text}\" isn't a place. Use folder:<path>, immich or immich:<album>,<album>.")),
+        }
+    }
+
+    pub fn same_kind(&self, other: &Place) -> bool {
+        std::mem::discriminant(self) == std::mem::discriminant(other)
+    }
+
+    pub fn needs_server(&self) -> bool {
+        matches!(self, Place::Immich(_))
+    }
+}
+
+fn expand(p: &str) -> PathBuf {
+    match p.strip_prefix("~/") {
+        Some(rest) => std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(rest),
+        None => PathBuf::from(p),
+    }
+}
+
+/// Builds the engine's source for a place. `server` is the signed-in current server, when there is one.
+pub fn source(place: &Place, server: Option<&Server>) -> Result<Arc<dyn Source>, String> {
+    match place {
+        Place::Folder(root) => {
+            let types = server.and_then(|s| s.media_types().ok());
+            Ok(Arc::new(FolderSource::new(root, types)))
+        }
+        Place::Immich(names) => {
+            let server = server.ok_or(NOT_SIGNED_IN)?;
+            let mut ids = Vec::new();
+            if !names.is_empty() {
+                let albums = server.albums()?;
+                for n in names {
+                    let a = albums.iter().find(|a| &a.name == n).ok_or_else(|| format!("There is no album named \"{n}\" on the server."))?;
+                    ids.push(a.id.clone());
+                }
+            }
+            Ok(Arc::new(ImmichSource::new(server.clone(), ids)))
+        }
+    }
+}
+
+pub fn destination(place: &Place, server: Option<&Server>, scratch: &Path) -> Result<Arc<dyn Destination>, String> {
+    match place {
+        Place::Folder(root) => Ok(Arc::new(FolderDestination { root: root.clone() })),
+        Place::Immich(_) => {
+            let server = server.ok_or(NOT_SIGNED_IN)?;
+            Ok(Arc::new(ImmichDestination { server: server.clone(), scratch: scratch.join("sidecars") }))
+        }
+    }
+}
+
+pub const NOT_SIGNED_IN: &str = "Not signed in to an Immich server. Sign in first (gallery-syncher login <url> --email <email>).";
+
+/// The scan summary the window and `scan` show.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Summary {
+    pub photos: usize,
+    pub videos: usize,
+    pub bytes: u64,
+    pub already_there: usize,
+    pub to_transfer: usize,
+    pub done: usize,
+    pub failed: usize,
+}
+
+pub fn summarise(items: &[Item]) -> Summary {
+    let mut s = Summary::default();
+    for i in items {
+        match i.asset.kind {
+            Kind::Photo => s.photos += 1,
+            Kind::Video => s.videos += 1,
+        }
+        s.bytes += i.asset.size;
+        match i.status {
+            Status::AlreadyThere => s.already_there += 1,
+            Status::Done => s.done += 1,
+            Status::Failed(_) => {
+                s.failed += 1;
+                if i.selected {
+                    s.to_transfer += 1
+                }
+            }
+            _ if i.selected => s.to_transfer += 1,
+            _ => {}
+        }
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn places_parse_from_text() {
+        assert_eq!(Place::parse("immich").unwrap(), Place::Immich(vec![]));
+        assert_eq!(Place::parse("immich:Beach, Family").unwrap(), Place::Immich(vec!["Beach".into(), "Family".into()]));
+        assert_eq!(Place::parse("folder:/tmp/x").unwrap(), Place::Folder("/tmp/x".into()));
+        assert_eq!(Place::parse("./pics").unwrap(), Place::Folder("./pics".into()));
+        assert!(Place::parse("dropbox").is_err());
+        assert!(Place::parse("folder:").is_err());
+        assert!(Place::Immich(vec![]).same_kind(&Place::Immich(vec!["a".into()])));
+    }
+}

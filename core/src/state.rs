@@ -79,6 +79,11 @@ impl State {
         self.data.sent.get(destination).and_then(|m| m.get(sha1)).map(String::as_str)
     }
 
+    /// How many files have a remembered hash, and how many were sent to each destination.
+    pub fn counts(&self) -> (usize, BTreeMap<String, usize>) {
+        (self.data.hashes.len(), self.data.sent.iter().map(|(k, v)| (k.clone(), v.len())).collect())
+    }
+
     pub fn record_sent(&mut self, destination: &str, sha1: &str, id: &str) {
         self.data.sent.entry(destination.to_string()).or_default().insert(sha1.to_string(), id.to_string());
         self.dirty = true;

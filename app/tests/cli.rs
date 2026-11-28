@@ -1,0 +1,159 @@
+//! The command line, run as the real binary with a private data folder. The live test uses the throwaway test
+//! server from `scripts/hosts.env` and is skipped without it.
+
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn gs(data: &Path, args: &[&str], envs: &[(&str, &str)]) -> Output {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_gallery-syncher"));
+    c.args(args).env("GALLERY_SYNCHER_DATA", data).env("GALLERY_SYNCHER_PASSWORD", "admin-test").env_remove("IMMICH_PASSWORD");
+    for (k, v) in envs {
+        c.env(k, v);
+    }
+    c.output().unwrap()
+}
+
+fn json(o: &Output) -> Value {
+    serde_json::from_slice(&o.stdout).unwrap_or_else(|_| panic!("not JSON: {}\n{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
+}
+
+fn jpeg(dir: &Path, name: &str) -> PathBuf {
+    let mut bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/sample.jpg")).unwrap();
+    let mut extra = [0u8; 16];
+    getrandom::fill(&mut extra).unwrap();
+    bytes.extend_from_slice(&extra);
+    std::fs::create_dir_all(dir).unwrap();
+    let p = dir.join(name);
+    std::fs::write(&p, bytes).unwrap();
+    p
+}
+
+#[test]
+fn help_and_bad_commands() {
+    let d = tempfile::tempdir().unwrap();
+    let o = gs(d.path(), &["--help"], &[]);
+    assert!(o.status.success());
+    let help = String::from_utf8_lossy(&o.stdout);
+    for c in ["servers", "login", "logout", "scan", "upload", "download", "transfer", "status"] {
+        assert!(help.contains(c), "help names {c}");
+    }
+    let o = gs(d.path(), &["fly"], &[]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("fly"));
+}
+
+#[test]
+fn servers_start_empty_and_a_wrong_password_is_refused() {
+    let d = tempfile::tempdir().unwrap();
+    let o = gs(d.path(), &["servers", "--json"], &[]);
+    assert!(o.status.success());
+    assert_eq!(json(&o)["servers"], serde_json::json!([]));
+    // Save a vault, then try another password.
+    let mut s = gs_core::store::Secrets::default();
+    s.save_server(gs_core::store::SavedServer { name: "x".into(), url: "https://x".into(), ..Default::default() });
+    gs_core::store::DataDir { root: d.path().into() }.save("admin-test", &s).unwrap();
+    let o = gs(d.path(), &["servers", "--json"], &[]);
+    assert_eq!(json(&o)["servers"][0]["name"], "x");
+    assert!(json(&o)["servers"][0].get("token").is_none(), "tokens are never printed");
+    let o = gs(d.path(), &["servers"], &[("GALLERY_SYNCHER_PASSWORD", "wrong")]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("Wrong Administrator Password"));
+}
+
+#[test]
+fn folder_to_folder_scans_then_transfers_once() {
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("src");
+    jpeg(&src.join("Trip"), "a.jpg");
+    jpeg(&src, "b.jpg");
+    std::fs::write(src.join("notes.txt"), "x").unwrap();
+    let out = d.path().join("out");
+    let (from, to) = (format!("folder:{}", src.display()), format!("folder:{}", out.display()));
+    let o = gs(d.path(), &["scan", "--from", &from, "--to", &to, "--json"], &[]);
+    let v = json(&o);
+    assert_eq!(v["summary"]["photos"], 2);
+    assert_eq!(v["summary"]["to_transfer"], 2);
+    let o = gs(d.path(), &["transfer", "--from", &from, "--to", &to, "--json"], &[]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(json(&o)["summary"]["done"], 2);
+    assert!(out.join("Trip/a.jpg").is_file() && out.join("b.jpg").is_file());
+    let o = gs(d.path(), &["transfer", "--from", &from, "--to", &to, "--json"], &[]);
+    assert_eq!(json(&o)["summary"]["already_there"], 2);
+    let o = gs(d.path(), &["status", "--json"], &[]);
+    assert_eq!(json(&o)["files_remembered"], 2);
+}
+
+#[test]
+fn immich_commands_need_a_sign_in() {
+    let d = tempfile::tempdir().unwrap();
+    let o = gs(d.path(), &["upload", d.path().to_str().unwrap()], &[]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("Not signed in"));
+}
+
+fn test_server() -> Option<(String, String, String)> {
+    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/hosts.env")).ok()?;
+    let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).map(|v| v.trim().to_string());
+    Some((get("IMMICH_TEST_URL")?, get("IMMICH_TEST_EMAIL")?, get("IMMICH_TEST_PASSWORD")?))
+}
+
+#[test]
+fn live_login_upload_download_and_logout() {
+    let Some((url, email, password)) = test_server() else {
+        eprintln!("no scripts/hosts.env: live test skipped");
+        return;
+    };
+    let d = tempfile::tempdir().unwrap();
+    let pw = [("IMMICH_PASSWORD", "wrong-password")];
+    let o = gs(d.path(), &["login", &url, "--email", &email, "--name", "Test"], &pw);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("Wrong email or password"));
+    let pw = [("IMMICH_PASSWORD", password.as_str())];
+    let o = gs(d.path(), &["login", &url, "--email", &email, "--name", "Test", "--json"], &pw);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(json(&o)["name"], "Test");
+    let vault = std::fs::read(d.path().join("vault.bin")).unwrap();
+    assert!(!vault.windows(email.len()).any(|w| w == email.as_bytes()), "vault is sealed");
+
+    let o = gs(d.path(), &["status", "--json"], &[]);
+    assert_eq!(json(&o)["server"]["signed_in"], true);
+
+    let src = d.path().join("up");
+    jpeg(&src, "cli-one.jpg");
+    jpeg(&src.join("Sub"), "cli-two.jpg");
+    let o = gs(d.path(), &["scan", src.to_str().unwrap(), "--json"], &[]);
+    assert_eq!(json(&o)["summary"]["to_transfer"], 2);
+    let o = gs(d.path(), &["upload", src.to_str().unwrap(), "--json"], &[]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v = json(&o);
+    assert_eq!(v["summary"]["done"], 2, "{v}");
+    let o = gs(d.path(), &["upload", src.to_str().unwrap(), "--json"], &[]);
+    assert_eq!(json(&o)["summary"]["already_there"], 2);
+
+    // Download everything into a folder: our two files come back byte for byte.
+    let down = d.path().join("down");
+    let o = gs(d.path(), &["download", down.to_str().unwrap(), "--json"], &[]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    // Earlier runs left other copies named cli-one; ours is the one with our bytes.
+    let ours = std::fs::read(src.join("cli-one.jpg")).unwrap();
+    assert!(walk(&down).iter().any(|p| std::fs::read(p).unwrap() == ours), "cli-one came back byte for byte");
+
+    let o = gs(d.path(), &["logout", "--json"], &[]);
+    assert!(o.status.success());
+    let o = gs(d.path(), &["servers", "--json"], &[]);
+    assert_eq!(json(&o)["servers"], serde_json::json!([]));
+}
+
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            out.extend(walk(&p));
+        } else {
+            out.push(p);
+        }
+    }
+    out
+}

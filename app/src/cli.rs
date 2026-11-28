@@ -1,3 +1,426 @@
-pub fn run(_args: Vec<String>) -> i32 {
-    0
+//! The command line: the same core as the window (SPECIFICATION section 5). Every command takes `--json`.
+//!
+//! Passwords are never taken as arguments: the Administrator Password comes from `GALLERY_SYNCHER_PASSWORD` or is
+//! asked for, and so is the Immich password (`IMMICH_PASSWORD`).
+
+use gs_core::immich::Server;
+use gs_core::route::{self, Place, Summary};
+use gs_core::state::State;
+use gs_core::store::{DataDir, SavedServer, Secrets};
+use gs_core::transfer::{self, Job, Status};
+use serde_json::{json, Value};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+const HELP: &str = "Gallery Syncher moves photos and videos, with their metadata, between a folder and Immich.
+
+Usage: gallery-syncher <command> [options]
+
+Commands:
+  servers                      List the saved Immich servers (the current one is marked).
+  login <url> --email <email>  Sign in to an Immich server and save it. Options: --name <name>, --trust
+                               (accept the server's self-signed certificate).
+  logout [<name>]              Sign out of a saved server (the current one by default) and forget it.
+  use <name>                   Make a saved server the current one.
+  scan <folder>                Count what a folder holds and what the current server already has.
+  upload <folder>              Upload a folder (subfolders included) to the current server.
+  download <folder>            Download from the current server into a folder, a subfolder per album.
+                               Option: --album <name> (repeat it; everything when left out).
+  transfer --from <place> --to <place>
+                               Any source to any destination. Places: folder:<path>, immich,
+                               immich:<album>,<album>. scan takes --from and --to the same way.
+  status                       The current server, whether you're signed in, and what the app remembers.
+
+Every command takes --json for output a program can read.
+
+The Administrator Password that seals the saved sign-ins comes from GALLERY_SYNCHER_PASSWORD, or is asked for.
+The Immich password for login comes from IMMICH_PASSWORD, or is asked for; it is never saved.
+";
+
+struct Args {
+    command: String,
+    positional: Vec<String>,
+    json: bool,
+    email: Option<String>,
+    name: Option<String>,
+    trust: bool,
+    albums: Vec<String>,
+    from: Option<String>,
+    to: Option<String>,
+}
+
+fn parse(args: Vec<String>) -> Result<Args, String> {
+    let mut a = Args { command: String::new(), positional: vec![], json: false, email: None, name: None, trust: false, albums: vec![], from: None, to: None };
+    let mut it = args.into_iter();
+    while let Some(arg) = it.next() {
+        let mut value = |flag: &str| it.next().ok_or_else(|| format!("{flag} needs a value."));
+        match arg.as_str() {
+            "--json" => a.json = true,
+            "--trust" => a.trust = true,
+            "--email" => a.email = Some(value("--email")?),
+            "--name" => a.name = Some(value("--name")?),
+            "--album" => a.albums.push(value("--album")?),
+            "--from" => a.from = Some(value("--from")?),
+            "--to" => a.to = Some(value("--to")?),
+            "-h" | "--help" => a.command = "help".into(),
+            s if s.starts_with("--") => return Err(format!("Unknown option {s}.")),
+            _ if a.command.is_empty() => a.command = arg,
+            _ => a.positional.push(arg),
+        }
+    }
+    if a.command.is_empty() {
+        a.command = "help".into();
+    }
+    Ok(a)
+}
+
+/// A failure: the message and the exit code (1 for errors, 2 for wrong usage).
+struct Fail(String, i32);
+
+impl From<String> for Fail {
+    fn from(s: String) -> Fail {
+        Fail(s, 1)
+    }
+}
+
+fn usage(s: impl Into<String>) -> Fail {
+    Fail(s.into(), 2)
+}
+
+pub fn run(args: Vec<String>) -> i32 {
+    let args = match parse(args) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("{e}\nRun gallery-syncher --help for the commands.");
+            return 2;
+        }
+    };
+    let json_out = args.json;
+    match dispatch(args) {
+        Ok((value, text, code)) => {
+            if json_out {
+                println!("{}", serde_json::to_string_pretty(&value).unwrap());
+            } else if !text.is_empty() {
+                println!("{text}");
+            }
+            code
+        }
+        Err(Fail(msg, code)) => {
+            if json_out {
+                println!("{}", json!({ "error": msg }));
+            }
+            eprintln!("{msg}");
+            if code == 2 {
+                eprintln!("Run gallery-syncher --help for the commands.");
+            }
+            code
+        }
+    }
+}
+
+type Out = Result<(Value, String, i32), Fail>;
+
+fn dispatch(a: Args) -> Out {
+    let data = DataDir::default_location();
+    match a.command.as_str() {
+        "help" => Ok((json!({ "help": HELP }), HELP.trim_end().into(), 0)),
+        "servers" => servers(&data, &a),
+        "login" => login(&data, &a),
+        "logout" => logout(&data, &a),
+        "use" => use_server(&data, &a),
+        "status" => status(&data, &a),
+        "scan" | "transfer" | "upload" | "download" => {
+            let (from, to) = route_of(&a)?;
+            move_files(&data, &a, from, to, a.command == "scan")
+        }
+        other => Err(usage(format!("\"{other}\" isn't a command."))),
+    }
+}
+
+fn one_folder(a: &Args, what: &str) -> Result<String, Fail> {
+    match a.positional.as_slice() {
+        [f] => Ok(format!("folder:{f}")),
+        _ => Err(usage(format!("{} needs one folder: gallery-syncher {} <folder>.", a.command, what))),
+    }
+}
+
+/// The source and destination a moving command names.
+fn route_of(a: &Args) -> Result<(Place, Place), Fail> {
+    let (from, to) = match a.command.as_str() {
+        "upload" => (one_folder(a, "upload")?, "immich".to_string()),
+        "download" => (format!("immich:{}", a.albums.join(",")), one_folder(a, "download")?),
+        "scan" if a.from.is_none() => (one_folder(a, "scan")?, a.to.clone().unwrap_or_else(|| "immich".into())),
+        _ => (
+            a.from.clone().ok_or_else(|| usage(format!("{} needs --from <place>.", a.command)))?,
+            a.to.clone().ok_or_else(|| usage(format!("{} needs --to <place>.", a.command)))?,
+        ),
+    };
+    let (from, to) = (Place::parse(&from).map_err(usage)?, Place::parse(&to).map_err(usage)?);
+    if from.same_kind(&to) && !matches!(from, Place::Folder(_)) {
+        return Err(usage("The source and the destination are the same place."));
+    }
+    Ok((from, to))
+}
+
+fn admin_password(data: &DataDir) -> Result<String, Fail> {
+    if let Ok(p) = std::env::var("GALLERY_SYNCHER_PASSWORD") {
+        return Ok(p);
+    }
+    if data.has_vault() {
+        return rpassword::prompt_password("Administrator Password: ").map_err(|e| Fail(e.to_string(), 1));
+    }
+    let p = rpassword::prompt_password("Choose an Administrator Password for the saved sign-ins: ").map_err(|e| Fail(e.to_string(), 1))?;
+    let again = rpassword::prompt_password("Type it again: ").map_err(|e| Fail(e.to_string(), 1))?;
+    if p != again {
+        return Err(Fail("The two passwords differ. Nothing was saved.".into(), 1));
+    }
+    Ok(p)
+}
+
+fn unlock(data: &DataDir) -> Result<(String, Secrets), Fail> {
+    let pw = admin_password(data)?;
+    let secrets = data.open(&pw)?;
+    Ok((pw, secrets))
+}
+
+/// The current server, connected with its saved token.
+fn connect(s: &SavedServer) -> Result<Server, String> {
+    Ok(Server::connect(&s.url, s.trust_self_signed)?.with_token(&s.token))
+}
+
+fn server_json(s: &SavedServer, current: bool) -> Value {
+    json!({ "name": s.name, "url": s.url, "email": s.email, "current": current, "trust_self_signed": s.trust_self_signed })
+}
+
+fn servers(data: &DataDir, _a: &Args) -> Out {
+    if !data.has_vault() {
+        return Ok((json!({ "servers": [] }), "No saved servers. Sign in with gallery-syncher login <url> --email <email>.".into(), 0));
+    }
+    let (_, secrets) = unlock(data)?;
+    let cur = secrets.current.clone();
+    let list: Vec<Value> = secrets.servers.iter().map(|s| server_json(s, cur.as_deref() == Some(&s.name))).collect();
+    let text = if secrets.servers.is_empty() {
+        "No saved servers.".to_string()
+    } else {
+        secrets
+            .servers
+            .iter()
+            .map(|s| format!("{} {}  {}  {}", if cur.as_deref() == Some(&s.name) { "*" } else { " " }, s.name, s.url, s.email))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    Ok((json!({ "servers": list }), text, 0))
+}
+
+/// The host name from a URL, for a server's default name.
+fn host(url: &str) -> String {
+    let u = gs_core::immich::normalise_url(url);
+    let rest = u.split_once("://").map(|(_, r)| r).unwrap_or(&u);
+    rest.split(['/', ':']).next().unwrap_or(rest).to_string()
+}
+
+fn login(data: &DataDir, a: &Args) -> Out {
+    let [url] = a.positional.as_slice() else { return Err(usage("login needs the server's address: gallery-syncher login <url> --email <email>.")) };
+    let email = a.email.clone().ok_or_else(|| usage("login needs --email <email>."))?;
+    let (pw, mut secrets) = unlock(data)?;
+    let mut server = Server::connect(url, a.trust)?;
+    let password = match std::env::var("IMMICH_PASSWORD") {
+        Ok(p) => p,
+        Err(_) => rpassword::prompt_password(format!("Immich password for {email}: ")).map_err(|e| Fail(e.to_string(), 1))?,
+    };
+    let token = server.login(&email, &password).map_err(|e| if e.starts_with("Wrong") { format!("{e} Nothing was saved.") } else { e })?;
+    let name = a.name.clone().unwrap_or_else(|| host(url));
+    let saved = SavedServer { name: name.clone(), url: gs_core::immich::normalise_url(url), email: email.clone(), token, trust_self_signed: a.trust };
+    secrets.save_server(saved.clone());
+    data.save(&pw, &secrets)?;
+    let text = format!("Signed in to {name} (Immich {}) as {email}. It is now the current server.", server.version);
+    let mut v = server_json(&saved, true);
+    v["version"] = json!(server.version.to_string());
+    Ok((v, text, 0))
+}
+
+fn logout(data: &DataDir, a: &Args) -> Out {
+    let (pw, mut secrets) = unlock(data)?;
+    let name = match a.positional.as_slice() {
+        [n] => n.clone(),
+        [] => secrets.current.clone().ok_or_else(|| Fail("No server is signed in.".into(), 1))?,
+        _ => return Err(usage("logout takes one server name.")),
+    };
+    let saved = secrets.servers.iter().find(|s| s.name == name).cloned().ok_or_else(|| Fail(format!("There is no saved server named \"{name}\"."), 1))?;
+    // End the token on the server when it answers; forget it either way.
+    let ended = connect(&saved).and_then(|mut s| s.logout()).is_ok();
+    secrets.remove_server(&name);
+    data.save(&pw, &secrets)?;
+    let text = if ended { format!("Signed out of {name}.") } else { format!("Forgot {name}; the server didn't answer, so its sign-in ends when it expires.") };
+    Ok((json!({ "signed_out": name, "server_answered": ended }), text, 0))
+}
+
+fn use_server(data: &DataDir, a: &Args) -> Out {
+    let [name] = a.positional.as_slice() else { return Err(usage("use needs a server name.")) };
+    let (pw, mut secrets) = unlock(data)?;
+    if !secrets.servers.iter().any(|s| &s.name == name) {
+        return Err(Fail(format!("There is no saved server named \"{name}\"."), 1));
+    }
+    secrets.current = Some(name.clone());
+    data.save(&pw, &secrets)?;
+    Ok((json!({ "current": name }), format!("{name} is now the current server."), 0))
+}
+
+fn status(data: &DataDir, _a: &Args) -> Out {
+    let state = State::load(&data.state())?;
+    let (files, sent) = state.counts();
+    let mut v = json!({ "data_folder": data.root, "files_remembered": files, "sent": sent, "server": null });
+    let mut text = format!("Data folder: {}\nFiles remembered: {files}", data.root.display());
+    for (dest, n) in &sent {
+        text.push_str(&format!("\nSent to {dest}: {n}"));
+    }
+    if data.has_vault() {
+        let (_, secrets) = unlock(data)?;
+        if let Some(s) = secrets.current() {
+            let signed_in = connect(s).and_then(|srv| srv.me()).is_ok();
+            v["server"] = server_json(s, true);
+            v["server"]["signed_in"] = json!(signed_in);
+            text = format!("Server: {} ({}) {}\n{text}", s.name, s.url, if signed_in { "signed in" } else { "not signed in: sign in again" });
+        }
+    }
+    if v["server"].is_null() {
+        text = format!("Server: none signed in\n{text}");
+    }
+    Ok((v, text, 0))
+}
+
+fn summary_text(s: &Summary) -> String {
+    format!(
+        "Photos {} · Videos {} · Total {} · Already there {} · To transfer {}",
+        s.photos,
+        s.videos,
+        size(s.bytes),
+        s.already_there,
+        s.to_transfer
+    )
+}
+
+pub fn size(b: u64) -> String {
+    let units = ["bytes", "KB", "MB", "GB", "TB"];
+    let mut v = b as f64;
+    let mut u = 0;
+    while v >= 1000.0 && u < units.len() - 1 {
+        v /= 1000.0;
+        u += 1;
+    }
+    if u == 0 { format!("{b} bytes") } else { format!("{v:.1} {}", units[u]) }
+}
+
+fn status_word(s: &Status) -> (&'static str, Option<String>) {
+    match s {
+        Status::Waiting => ("waiting", None),
+        Status::Active(..) => ("active", None),
+        Status::Done => ("done", None),
+        Status::AlreadyThere => ("already there", None),
+        Status::Failed(r) => ("failed", Some(r.clone())),
+    }
+}
+
+fn move_files(data: &DataDir, a: &Args, from: Place, to: Place, scan_only: bool) -> Out {
+    let server = if from.needs_server() || to.needs_server() {
+        if !data.has_vault() {
+            return Err(Fail(route::NOT_SIGNED_IN.into(), 1));
+        }
+        let (_, secrets) = unlock(data)?;
+        let saved = secrets.current().ok_or_else(|| Fail(route::NOT_SIGNED_IN.into(), 1))?.clone();
+        let s = connect(&saved)?;
+        s.me().map_err(|_| Fail(format!("The sign-in to {} has ended. Sign in again with gallery-syncher login.", saved.name), 1))?;
+        Some(s)
+    } else {
+        None
+    };
+    let source = route::source(&from, server.as_ref())?;
+    let dest = route::destination(&to, server.as_ref(), &data.scratch())?;
+    let state = Arc::new(Mutex::new(State::load(&data.state())?));
+    let job = Job::new(transfer::plan(&*source)?);
+    transfer::check(&job, &*source, &*dest, &state)?;
+    let drops = dest.drops(&job.items.lock().unwrap().iter().map(|i| i.asset.clone()).collect::<Vec<_>>());
+    if !scan_only {
+        let total = route::summarise(&job.items.lock().unwrap()).to_transfer;
+        let runner = {
+            let (job, source, dest, state, scratch) = (job.clone(), source.clone(), dest.clone(), state.clone(), data.scratch());
+            std::thread::spawn(move || transfer::run(job, source, dest, state, scratch))
+        };
+        let quiet = a.json;
+        std::thread::sleep(Duration::from_millis(50));
+        while job.running.load(Ordering::Relaxed) || !runner.is_finished() {
+            if !quiet && total > 0 {
+                let c = job.counts();
+                eprint!("\r{} of {total} done, {} failed   ", c[2], c[4]);
+            }
+            std::thread::sleep(Duration::from_millis(500));
+            if runner.is_finished() {
+                break;
+            }
+        }
+        let _ = runner.join();
+        if !quiet && total > 0 {
+            eprintln!();
+        }
+    }
+    state.lock().unwrap().save()?;
+    let items = job.items.lock().unwrap().clone();
+    let summary = route::summarise(&items);
+    let rows: Vec<Value> = items
+        .iter()
+        .map(|i| {
+            let (word, reason) = status_word(&i.status);
+            json!({ "name": i.asset.relative, "size": i.asset.size, "kind": format!("{:?}", i.asset.kind).to_lowercase(), "state": word, "reason": reason, "sent_as": i.sent_as })
+        })
+        .collect();
+    let error = job.error.lock().unwrap().clone();
+    let mut text = summary_text(&summary);
+    if !scan_only {
+        text = format!("Done {} · {text}", summary.done);
+    }
+    for d in &drops {
+        text.push_str(&format!("\nNote: {d}"));
+    }
+    for i in &items {
+        if let Status::Failed(r) = &i.status {
+            text.push_str(&format!("\nFailed: {}: {r}", i.asset.relative));
+        }
+    }
+    if let Some(e) = &error {
+        text.push_str(&format!("\nProblem after the transfer: {e}"));
+    }
+    let code = if summary.failed > 0 || error.is_some() { 3 } else { 0 };
+    Ok((json!({ "summary": summary, "items": rows, "notes": drops, "error": error }), text, code))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(s: &[&str]) -> Args {
+        parse(s.iter().map(|x| x.to_string()).collect()).unwrap()
+    }
+
+    #[test]
+    fn commands_name_their_route() {
+        assert_eq!(route_of(&args(&["upload", "/p"])).ok().unwrap(), (Place::Folder("/p".into()), Place::Immich(vec![])));
+        assert_eq!(
+            route_of(&args(&["download", "/d", "--album", "A", "--album", "B"])).ok().unwrap(),
+            (Place::Immich(vec!["A".into(), "B".into()]), Place::Folder("/d".into()))
+        );
+        assert_eq!(route_of(&args(&["scan", "/p"])).ok().unwrap().1, Place::Immich(vec![]));
+        assert!(route_of(&args(&["transfer", "--from", "immich", "--to", "immich:x"])).is_err());
+        assert!(route_of(&args(&["upload"])).is_err());
+        assert!(parse(vec!["--email".into()]).is_err());
+        assert!(parse(vec!["--bogus".into()]).is_err());
+    }
+
+    #[test]
+    fn names_and_sizes_read_plainly() {
+        assert_eq!(host("photos.family.lan:2283/"), "photos.family.lan");
+        assert_eq!(host("http://10.0.0.5:2283"), "10.0.0.5");
+        assert_eq!(size(999), "999 bytes");
+        assert_eq!(size(1_500_000), "1.5 MB");
+    }
 }

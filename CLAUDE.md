@@ -15,9 +15,9 @@ findings fnd_1–17).
 ## Build state (branch `prototype`, local only)
 - Done: `core/` (gs-core): `asset` (shared record), `immich` (client), `transfer` (engine: Source/Destination traits,
   3 workers, retries, Live pairs video-first), `folder` and `immich_route` (both directions), `xmp`, `state`,
-  `vault`. `app/` is a stub (`cli::run` returns 0).
+  `vault`, `store` (data folder, vault-backed saved servers, back up/restore), `route` (places as text → sources and
+  destinations, scan summary). `app/src/cli.rs`: the command line (spec 5); `app/tests/cli.rs` runs the binary.
 - Tests: `scripts/check.sh` (gitleaks, cargo audit, tests, clippy). Live tests (`core/tests/live_*.rs`) use the test
   server from untracked `scripts/hosts.env`; they skip without it.
 - Server quirk: with `sidecarData`, don't send the `filename` field (the server checks the sidecar's type against it).
-- Next: CLI commands (`--json`), the egui window per `design/`, then PhotoKit (iCloud), Takeout + Google upload,
-  vault-backed saved servers, `.app` packaging and install on the Mac only.
+- Next: the egui window per `design/`, then PhotoKit (iCloud), Takeout + Google upload, `.app` packaging and install on the Mac only.
