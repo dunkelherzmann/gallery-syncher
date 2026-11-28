@@ -37,3 +37,12 @@ findings fnd_1–17).
 - `icon/icon.svg` (64 px and up) and `icon/icon-small.svg` (16 and 32 px) are the sources; `icon/make.sh` draws
   `app/assets/icon-*.png` from them and `macos/scripts/build.sh` builds the `.icns`. Edit the SVGs, never the PNGs.
   Style: Herbert's icon references (`herberts-preferences/references/app-icons`, design.md rule 5); Designer passed.
+
+## Traps (egui and kittest)
+- Inside a sheet (`modal`), `ui.with_layout(Layout::right_to_left(..))` takes all the height left, which is last
+  frame's sheet height, so the sheet never shrinks: button rows use `button_row` (fixed height).
+- egui stops clicks behind a sheet but a hover-only widget's hover text can still show through when the sheet
+  changes under a still pointer: hover-only items skip their hover text while `dialog != None`.
+- A window test that might rescan must never reach Photos (a macOS prompt in Claude's name): set `state = None`.
+- Pictures that aren't about hovering call `away(&mut h)` first, or the test pointer is drawn in them.
+- A version number in a snapshot changes every commit: the tests set `AppState.version`.
