@@ -294,7 +294,8 @@ fn a_google_takeout_archive_goes_to_a_folder_with_a_note_for_files_it_cannot_mat
 fn asset(name: &str, dir: &str, kind: Kind, size: u64) -> Asset {
     let when: chrono::DateTime<chrono::Utc> = chrono::DateTime::parse_from_rfc3339("2019-08-03T10:20:30Z").unwrap().into();
     Asset {
-        origin: Origin::File(home().join(format!("Pictures/Family/{dir}{name}"))),
+        // Joined part by part, so the path has this system's own separators.
+        origin: Origin::File(format!("Pictures/Family/{dir}{name}").split('/').fold(home(), |p, part| p.join(part))),
         filename: name.into(),
         relative: format!("{dir}{name}"),
         kind,
@@ -343,7 +344,7 @@ fn a_running_transfer_shows_progress_a_failure_and_pauses() {
     let mut results = egui_kittest::SnapshotResults::default();
     for (theme, mode) in THEMES {
         let d = folder(&format!("running-{mode}"));
-        let src = home().join("Pictures/Family");
+        let src = home().join("Pictures").join("Family");
         let mut h = window(theme, d.join("data"), move |s| {
             s.settings.from_folder = Some(src.clone());
             s.settings.to = DestKind::Immich;

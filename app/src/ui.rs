@@ -1942,7 +1942,8 @@ fn keys(ui: &egui::Ui, s: &KeyboardShortcut) -> String {
             _ => {}
         }
     }
-    ui.ctx().format_shortcut(s)
+    // Windows and Linux menus write the key itself: Ctrl+, (egui writes Ctrl+Comma).
+    ui.ctx().format_shortcut(s).replace("Comma", ",")
 }
 
 /// 12,480.
