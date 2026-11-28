@@ -12,6 +12,14 @@ beside each PNG). Markers on the pictures match the rows of `references.md`.
 | `takeout-drive-*` | From = Google Takeout read from Google Drive → Immich, while the archives are read |
 | `sign-in-*` | The Sign In sheet: server check passed, Name filled from the host, login refused (line under Password, sheet stays open) |
 | `sign-in-failed-*` | The sheet with a certificate failure and the Trust box ticked, showing its warning |
+| `unlock-*` | At start with saved servers: Unlock Saved Servers after a wrong password (field emptied and focused, Unlock dimmed); the picker behind reads "Saved servers locked" |
+| `choose-password-*` | After the first successful sign-in: Choose an Administrator Password |
+| `choose-password-error-*` | The same sheet after Save with two different passwords |
+| `servers-*` | Servers…: three saved servers, Home server in use; the pointer on Family server's Sign Out shows its hover text |
+| `servers-empty-*` | Servers… with no saved servers |
+| `settings-*` | Settings… (⌘,): Appearance and where the data is kept |
+| `about-*` | About Gallery Syncher: icon, then name |
+| `help-*` | Gallery Syncher Help (⌘?): five steps and the no-change promise |
 
 ## Main window, top to bottom
 
@@ -60,8 +68,8 @@ Back Up App Data… · Restore App Data… · — · Gallery Syncher Help (⌘?)
 The Transfer, Edit and View submenus are new in this round: the spec says every command has a menu item, and
 these carry them. The spec's ☰ list needs them added once Herbert approves.
 
-**Mocked later, before they are built:** Servers…, Google Account…, Settings…, About, and the vault-unlock
-prompt (Administrator Password) that comes before the first saved token is read.
+**Mocked later, before they are built:** Google Account…. (Servers…, Settings…, About, Help and the Administrator
+Password sheets are drawn in round 4, below.)
 
 ## Sign In sheet (from the server picker's Sign In…, or Servers…)
 
@@ -76,6 +84,78 @@ prompt (Administrator Password) that comes before the first saved token is read.
    URL says "The server's certificate isn't trusted."; ticking the box shows a one-line warning under it and
    checks again.
 7. Cancel · Sign In (default; it runs the server check first if it hasn't passed yet).
+
+## Small sheets (round 4, 2026-11-28)
+
+Each hangs from the top of the window like the Sign In sheet: same width rules, title at the top left, fields with
+their label above, a one-line result or error under the field it belongs to, buttons at the bottom right with the
+default one last. Only one sheet shows at a time; esc is the left (or only non-default) button, ↩ the default one.
+The button row sits the same distance under the last line on every sheet: 32 pt, as on the Sign In sheet (its
+checkbox to its buttons). Every sheet is the Sign In sheet's width (470 pt) except Servers… (600 pt): each of its
+rows holds a URL · email line and two buttons side by side, and at 470 pt the URL and email would break across
+lines. Help's steps and its notice line wrap at the Sign In width.
+
+### Unlock Saved Servers (at start, when saved servers exist)
+
+1. Title: Unlock Saved Servers.
+2. One line: "Type the Administrator Password to use the servers you saved."
+3. Administrator Password (secure field, focused).
+4. A wrong password shows one line under the field: "Wrong Administrator Password." The field is emptied and
+   keeps the focus; the sheet stays open (drawn).
+5. Cancel · Unlock (default; dimmed while the field is empty, as drawn).
+- While the sheet is up, and after Cancel, the header's server picker reads "Saved servers locked" (hollow dot).
+  Its menu then holds Unlock Saved Servers… and Sign In…; To = Immich has no server until they are unlocked.
+
+### Choose an Administrator Password (after the first successful sign-in)
+
+1. Title: Choose an Administrator Password.
+2. One line: "It locks the sign-ins this app saves. You type it when the app starts."
+3. Administrator Password (secure field, focused), with the rule under it: "Use at least 8 characters."
+4. Type it again. Save checks both: when they differ, one line under this field, "The two passwords differ.", the
+   field is emptied and focused (`choose-password-error`); a shorter password puts "Use at least 8 characters." in
+   the same place under the first field, as an error line.
+5. Cancel · Save (default; dimmed until both fields are filled).
+- Cancel keeps the server signed in for this run only; nothing is saved, and the next start asks to sign in again.
+
+### Servers… (☰ → Servers…, or the server picker's menu)
+
+1. Title: Servers.
+2. The saved servers, one row each: a dot on the server in use and "In use" after its name; the name; under it
+   the URL · email. Use (dimmed on the one in use) and Sign Out at the row's right.
+3. Sign In… (bottom left, opens the Sign In sheet in place of this one) · Done (default, bottom right).
+- Sign Out signs out on the server and removes that row (decided 2026-11-28). Signing out of the one in use leaves
+  the picker on "Not signed in".
+- Empty (`servers-empty`): in the list's place, "No saved servers yet." and under it "Sign in to an Immich server
+  and it is kept here."; Sign In… and Done as above.
+
+### Settings… (☰ → Settings…, ⌘,)
+
+1. Title: Settings.
+2. Appearance (label above): As the System · Light · Dark (segments, As the System first and the default).
+3. Data (label above): the data folder's path (`~/Library/Application Support/Gallery Syncher` on the Mac, the system's own
+   place on Linux and Windows), and under it what it holds: saved servers, the record of past transfers, these
+   settings.
+4. Done (default). Changes apply at once.
+
+### About Gallery Syncher (☰ → About Gallery Syncher)
+
+Centred, top to bottom: the app icon (`app/assets/icon-256.png`, 64 pt) · Gallery Syncher · "Version
+0.1.12" (from `scripts/version.sh`) · the tagline "Moves photos and videos, with their metadata, between a folder,
+Immich, iCloud Photos and Google Photos." · "By dunkelherzmann. A testing app, provided as is." · Done (default,
+centred).
+
+### Gallery Syncher Help (☰ → Gallery Syncher Help, ⌘?)
+
+1. Title: Gallery Syncher Help.
+2. Numbered steps, as wide as the notice line under them:
+   1. Sign in to your Immich server with the picker at the top left.
+   2. Choose From and To, or drop a folder on the window.
+   3. The figures show what will be transferred, and what the destination already has.
+   4. Untick files you want to skip, then Start. Pause lets the files in progress finish; Cancel stops after them.
+   5. Hover over a failed file to see why; Retry Failed tries every failed file again.
+3. A notice line in the main window's style: "Your files are only ever copied: never changed or deleted, here or
+   at the destination."
+4. Done (default).
 
 ## Hover text and shortcuts
 
@@ -104,3 +184,14 @@ prompt (Administrator Password) that comes before the first saved token is read.
 | Start | Transfer the ticked files. | ↩ |
 | Sign In: Trust certificate | Accept this server's own certificate. Its fingerprint is shown here. | — |
 | Sign In: Cancel / Sign In | Close without saving. / Check the password and save this server. | esc / ↩ |
+| Unlock: Administrator Password | The password you chose to lock the saved servers. | — |
+| Unlock: Cancel / Unlock | Carry on without the saved servers; unlock them later from the server picker. / Open the saved servers. | esc / ↩ |
+| Choose: Administrator Password / Type it again | Asked for each time the app starts. It can't be recovered; if it's lost, sign in to the servers again. / The same password, to catch a typing mistake. | — |
+| Choose: Cancel / Save | Use this server now without saving it. / Lock this sign-in, and the ones you add later, with this password. | esc / ↩ |
+| Servers: row | The server's name, address and the email you signed in with. | — |
+| Servers: Use | Use this server for Immich from now on. | — |
+| Servers: Sign Out | Sign out on this server and forget its sign-in. | — |
+| Servers: Sign In… / Done | Add another server. / Close. | — / ↩, esc |
+| Settings: Appearance | Follow the system's light or dark look, or always use one. | — |
+| Settings: Data path | Where the app keeps its data. Back Up App Data… in ☰ saves it to one file. | — |
+| Settings / About / Help: Done | Close. | ↩, esc |

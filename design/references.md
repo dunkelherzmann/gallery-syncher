@@ -13,6 +13,13 @@ Apps studied, and why:
   thousands of files, split by state.
 - **Transmit 5** (Panic's published help): a Mac transfer app; progress and pause.
 - **macOS Image Capture** (Apple's published guide): the stock Mac app for "copy media from here to there".
+- Round 4, for the small sheets:
+  - **FileZilla 3** again (source, `asksavepassworddialog.cpp`, `loginmanager.cpp`, `sitemanager_dialog.cpp`): it
+    locks saved passwords behind one password chosen once, asked for when first needed; and keeps a saved-sites list.
+  - **KeePassXC** (source, `src/gui/DatabaseOpenWidget.ui`, `databasekey/PasswordEditWidget.ui`, `AboutDialog.ui`):
+    the best-known open-source unlock prompt and choose-a-password pair.
+  - **Apple's HIG and AppKit docs** (Settings, Dark Mode, Sheets, Offering help, the standard About panel): what the
+    stock Mac apps do for Settings (⌘,), About and Help, and how a sheet closes.
 
 ## Main window
 
@@ -50,3 +57,36 @@ Apps studied, and why:
 | S5 | Name filled from the server's host name ("photos.family.lan"), editable | Decided for Herbert (round 2) | Take. |
 | S7 | A refused login is a line under Password; the sheet stays open (`sign-in`) | Immich mobile shows a failed login as a message and keeps the form (fnd_2) | Change: a line in place of a toast, so it stays until the next try. |
 | S6 | OAuth and passkey buttons | Immich mobile (fnd_2) | Leave: the spec signs in with email and password only. |
+
+## Small sheets (round 4)
+
+Findings fnd_7 to fnd_10 are this round's (`.investigation/design-refs.cany`).
+
+| # | Element | From, and why it's proven | Take, change or leave |
+|---|---|---|---|
+| P1 | Unlock Saved Servers: one sheet at start with one password field and one plain line on why (`unlock`) | Asked by Herbert (spec 1: the vault behind an Administrator Password); FileZilla asks for its one password when a saved one is first needed (fnd_7); KeePassXC's unlock is a headline and one field (fnd_8) | Take, shown at start only when saved servers exist. No key file, hardware key or "remember" box: the spec has none. |
+| P2 | A wrong password shows as one line under the field; the sheet stays open | KeePassXC shows the error inside the dialog (fnd_8); FileZilla uses a separate message box (fnd_7) | Take KeePassXC's way, as the Sign In sheet does (S7): the line stays until the next try. |
+| P3 | Cancel carries on without the saved servers; Unlock is the default | Asked by Herbert; FileZilla's prompt has OK / Cancel (fnd_7) | Take. After Cancel the picker reads "Saved servers locked" and its menu offers Unlock Saved Servers…. |
+| P4 | Choose an Administrator Password after the first successful sign-in (`choose-password`) | Asked by Herbert; FileZilla asks for its password the first time one would be saved (fnd_7) | Take: asked once, when there is first something to lock, never at first start. |
+| P5 | One plain line on what it protects | Asked by Herbert; FileZilla's warning line (fnd_7) | Change: what it protects and when it's asked for, in everyday words; "can't be recovered" goes in the field's hover text, not a second line. |
+| P6 | Password and Type it again, with "Use at least 8 characters." under the first | FileZilla (password, repeat, at least 8 characters) and KeePassXC (enter, confirm) (fnd_7, fnd_8) | Take, 8 characters as FileZilla (decided 2026-11-28). |
+| P8 | "The two passwords differ." under the second field, which is emptied (`choose-password-error`) | FileZilla refuses a mismatch in a message box (fnd_7); KeePassXC keeps errors in the dialog (fnd_8) | Change: a line in place, as P2 and S7. |
+| P7 | Cancel and Save | Asked by Herbert | Take. Cancel keeps this run signed in without saving anything. |
+| L1 | Servers… as a sheet listing the saved servers (`servers`) | Asked by Herbert; FileZilla's Site Manager keeps saved sites in one list (fnd_9) | Change: a flat list, no folders, Rename or Duplicate: the spec has none. |
+| L2 | Each row: name, then URL · email under it | Asked by Herbert | Take: two short lines, nothing else (convention 8); the token stays out of sight. |
+| L3 | The one in use marked with a dot and "In use" | The header picker's dot (row 2) | Take, so the sheet and the picker use one sign. Sign Out removes the row (decided 2026-11-28). |
+| L4 | Use and Sign Out on each row | Asked by Herbert; FileZilla's Connect acts on the chosen site (fnd_9) | Change: buttons on the row, so no selection is needed first. Use is dimmed on the one in use. |
+| L5 | Sign In… at the bottom left, Done at the bottom right | Asked by Herbert; HIG: Done closes a sheet once finished (fnd_10) | Take. Sign In… replaces this sheet with the Sign In sheet (one sheet at a time, fnd_10). |
+| L6 | No saved servers: one line and the same two buttons (`servers-empty`) | None of the apps studied shows an empty state for saved servers | Ours: one plain line in the list's place, Sign In… beside it. |
+| L7 | Hover text on a row's buttons (`servers`: Sign Out) | Convention 9 (every control explains itself); the main window's row hover (row 20) | Take: what the button does, without repeating its name. |
+| T1 | Settings as a sheet opened with ⌘, (`settings`) | Asked by Herbert; HIG: ⌘, opens settings, which hold options changed rarely (fnd_10) | Change: a sheet on the one window instead of a separate settings window, as the other sheets are. |
+| T2 | Appearance: As the System, Light, Dark | Asked by Herbert; the system's own Appearance setting has Auto, Light and Dark (fnd_10) | Take, As the System first and the default. The HIG advises against an app-level appearance setting (fnd_10); he asked for it, so it stays. |
+| T3 | Where the app keeps its data, as one line and what it holds | Asked by Herbert (spec 6) | Ours: no app studied shows this; read-only text, no new option. |
+| A1 | The app icon at the top (`about`) | The stock About window shows icon, name, version and a credits line (fnd_10) | Take: icon, then name. The icon is the app's own (`app/assets/icon-256.png`), 64 pt, centred. |
+| A2 | Name and version | Stock About window (fnd_10); FileZilla and KeePassXC show the same first (fnd_7, fnd_8) | Take. Leave the build information and contributor tabs FileZilla and KeePassXC add. |
+| A3 | The one-line tagline | Asked by Herbert | Take (it wraps to two lines at this width). |
+| A4 | "By dunkelherzmann. A testing app, provided as is." | Asked by Herbert; the stock About's credits line (fnd_10) | Take. |
+| A5 | Done, centred | Asked by Herbert | Take. |
+| H1 | Help as a sheet opened with ⌘? (`help`) | Asked by Herbert; HIG: help short and tied to the task (fnd_10) | Change: a short sheet in place of a Help Book, since the app has one window and one task. |
+| H2 | Five numbered steps in the order of the window | Asked by Herbert | Ours: each step names the control as it reads on screen. |
+| H3 | Files are never changed or deleted | Asked by Herbert (spec 6) | Take, in the main window's notice-line style (row 15). |
