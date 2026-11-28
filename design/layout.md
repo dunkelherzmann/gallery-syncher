@@ -162,7 +162,7 @@ centred).
 | Control | Hover text | Shortcut |
 |---|---|---|
 | Server picker | Which Immich server to use, and whether you're signed in. Choose Sign In… to add one. | — |
-| 📌 Keep on Top | Keep this window above other windows. | ⌥⌘T |
+| 📌 Keep on Top | Keep this window above other windows. | ⌥⌘T (Linux: Ctrl+Shift+T) |
 | ☰ | Main menu: servers, Google account, settings, transfer commands, back up and restore. | — |
 | From picker | Where the photos and videos come from. | — |
 | Google Takeout source pop-up | Read the Takeout archives from Google Drive, or from files on this computer. | — |

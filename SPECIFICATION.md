@@ -170,6 +170,16 @@ end, ☰. Below it:
 - **Footer:** overall progress, speed, time left, and Start / Pause / Cancel.
 - **☰ menu:** Servers…, Google account…, Settings…, Back Up App Data…, Restore App Data…, Help, About.
 
+On Linux, Destinations leave out iCloud Photos (section 3.3). Keep on Top's shortcut there is Ctrl+Shift+T, since
+Ubuntu opens a terminal on Ctrl+Alt+T. GNOME on Wayland lets no app keep itself above other windows, so the app
+installs a small GNOME Shell helper of its own (`keep-on-top@gallerysyncher.org`) and asks it over the session bus,
+as Herb's Download Manager does; GNOME starts a newly installed helper only at the next login, so the first time
+the window says to log out and back in once, and Keep on Top stays on. On a desktop without GNOME Shell it says
+Keep on Top needs GNOME.
+
+On Linux the app is a Flatpak (`org.gallerysyncher.app`), built and installed with `linux/scripts/build.sh
+--install`; its data folder is `~/.var/app/org.gallerysyncher.app/data/gallery-syncher`.
+
 Every control has hover text, a VoiceOver label and, where it is a command, a menu item and shortcut. Light and dark
 follow the system.
 
