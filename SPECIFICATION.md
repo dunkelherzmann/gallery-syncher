@@ -173,10 +173,12 @@ follow the system.
 The same core as `gallery-syncher` on the command line: `servers`, `login <url> --email <email>`, `logout`,
 `use <name>`, `scan`, `upload <folder>`, `download <folder>` (`--album`, repeatable), `transfer --from <place>
 --to <place>` for any route, and `status`, each with `--json`. Places are written `folder:<path>`, `immich` or
-`immich:<album>,<album>`. Passwords never go on the command line: the Administrator Password comes from
+`immich:<album>,<album>` or `takeout:<archive>,<archive>` (a source only); `import-takeout <archive>...` sends a
+Takeout to the current server. Passwords never go on the command line: the Administrator Password comes from
 `GALLERY_SYNCHER_PASSWORD` or a prompt, the Immich password from `IMMICH_PASSWORD` or a prompt.
 `GALLERY_SYNCHER_DATA` points the app at another data folder (the tests use a private one). Exit codes: 0 done,
-1 an error, 2 wrong usage, 3 some files failed. `import-takeout <path>`, `import-apple-export <path>`,
+1 an error, 2 wrong usage, 3 some files failed. A new Administrator Password needs at least 8 characters.
+`import-apple-export <path>`,
 `photos-to-immich`, `immich-to-photos` and `immich-to-google` come with their routes. A built-in MCP server
 exposes the same commands. The feature tests use them.
 

@@ -83,6 +83,7 @@ impl Source for FolderSource {
                 live_video: None,
                 is_live_video: false,
                 duration_ms: None,
+                archived: false,
             };
             if let Some(s) = sidecar.and_then(|s| std::fs::read_to_string(s).ok()) {
                 xmp::read_into(&s, &mut a);
@@ -161,7 +162,7 @@ impl FolderDestination {
             return self.root.join(safe(album));
         }
         match a.relative.rsplit_once('/') {
-            Some((dir, _)) if matches!(a.origin, Origin::File(_)) => dir.split('/').fold(self.root.clone(), |p, d| p.join(safe(d))),
+            Some((dir, _)) if matches!(a.origin, Origin::File(_) | Origin::Archive(..)) => dir.split('/').fold(self.root.clone(), |p, d| p.join(safe(d))),
             _ => self.root.clone(),
         }
     }

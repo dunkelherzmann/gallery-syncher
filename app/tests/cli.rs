@@ -85,6 +85,25 @@ fn folder_to_folder_scans_then_transfers_once() {
 }
 
 #[test]
+fn a_takeout_folder_goes_to_a_folder_with_its_dates_and_a_note_for_unmatched_files() {
+    let d = tempfile::tempdir().unwrap();
+    let t = d.path().join("Takeout/Google Photos/Photos from 2019");
+    jpeg(&t, "IMG_1.jpg");
+    std::fs::write(t.join("IMG_1.jpg.supplemental-metadata.json"), r#"{"title":"IMG_1.jpg","photoTakenTime":{"timestamp":"1564827630"}}"#).unwrap();
+    jpeg(&t, "LONELY.jpg");
+    let out = d.path().join("out");
+    let o = gs(d.path(), &["import-takeout", d.path().join("Takeout").to_str().unwrap(), "--to", &format!("folder:{}", out.display()), "--json"], &[]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v = json(&o);
+    assert_eq!(v["summary"]["done"], 2);
+    assert_eq!(v["notes"][0], "1 file has no metadata match; it is listed under Waiting with its file dates.");
+    let mtime = std::fs::metadata(out.join("Photos from 2019/IMG_1.jpg")).unwrap().modified().unwrap();
+    assert_eq!(mtime.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs(), 1564827630, "the capture date from the JSON");
+    let o = gs(d.path(), &["transfer", "--from", "immich", "--to", "takeout:/x.zip"], &[]);
+    assert_ne!(o.status.code(), Some(0));
+}
+
+#[test]
 fn immich_commands_need_a_sign_in() {
     let d = tempfile::tempdir().unwrap();
     let o = gs(d.path(), &["upload", d.path().to_str().unwrap()], &[]);

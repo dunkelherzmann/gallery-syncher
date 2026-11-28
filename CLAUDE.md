@@ -16,8 +16,14 @@ findings fnd_1–17).
 - Done: `core/` (gs-core): `asset` (shared record), `immich` (client), `transfer` (engine: Source/Destination traits,
   3 workers, retries, Live pairs video-first), `folder` and `immich_route` (both directions), `xmp`, `state`,
   `vault`, `store` (data folder, vault-backed saved servers, back up/restore), `route` (places as text → sources and
-  destinations, scan summary). `app/src/cli.rs`: the command line (spec 5); `app/tests/cli.rs` runs the binary.
+  destinations, scan summary), `takeout_match` (our own Takeout JSON rules) and `takeout` (zip/tgz/folder source;
+  a `.tgz` is read by one thread per archive, start to end, keeping up to 8 files aside). `app/src/cli.rs`: the
+  command line (spec 5); `app/tests/cli.rs` runs the binary. `app/src/ui.rs` + `theme.rs`: the window (Folder,
+  Google Takeout, Immich sources). `app/tests/window.rs`: kittest, snapshots in `app/tests/snapshots`
+  (`UPDATE_SNAPSHOTS=true` after an approved change), copies in `target/pictures/`; tests set HOME to a test folder.
 - Tests: `scripts/check.sh` (gitleaks, cargo audit, tests, clippy). Live tests (`core/tests/live_*.rs`) use the test
   server from untracked `scripts/hosts.env`; they skip without it.
 - Server quirk: with `sidecarData`, don't send the `filename` field (the server checks the sidecar's type against it).
-- Next: the egui window per `design/`, then PhotoKit (iCloud), Takeout + Google upload, `.app` packaging and install on the Mac only.
+- Waiting on Herbert: how to test PhotoKit (a second macOS user is proposed), the five sheet mockups (unlock,
+  choose password, servers, settings, about, help in `design/`), and the Google Cloud project for Drive and upload.
+- Next: PhotoKit (iCloud) both ways, Takeout from Drive, Google Photos upload, the other pairs, `.app` install.

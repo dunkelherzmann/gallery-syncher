@@ -26,11 +26,14 @@ Commands:
   use <name>                   Make a saved server the current one.
   scan <folder>                Count what a folder holds and what the current server already has.
   upload <folder>              Upload a folder (subfolders included) to the current server.
+  import-takeout <archive>...  Upload a Google Takeout (its .zip or .tgz parts, or the unpacked folder) to the
+                               current server, with each photo's date, place, favourite and albums.
   download <folder>            Download from the current server into a folder, a subfolder per album.
                                Option: --album <name> (repeat it; everything when left out).
   transfer --from <place> --to <place>
                                Any source to any destination. Places: folder:<path>, immich,
-                               immich:<album>,<album>. scan takes --from and --to the same way.
+                               immich:<album>,<album>, takeout:<archive>,<archive> (a source only).
+                               scan takes --from and --to the same way.
   status                       The current server, whether you're signed in, and what the app remembers.
 
 Every command takes --json for output a program can read.
@@ -131,7 +134,7 @@ fn dispatch(a: Args) -> Out {
         "logout" => logout(&data, &a),
         "use" => use_server(&data, &a),
         "status" => status(&data, &a),
-        "scan" | "transfer" | "upload" | "download" => {
+        "scan" | "transfer" | "upload" | "download" | "import-takeout" => {
             let (from, to) = route_of(&a)?;
             move_files(&data, &a, from, to, a.command == "scan")
         }
@@ -150,6 +153,8 @@ fn one_folder(a: &Args, what: &str) -> Result<String, Fail> {
 fn route_of(a: &Args) -> Result<(Place, Place), Fail> {
     let (from, to) = match a.command.as_str() {
         "upload" => (one_folder(a, "upload")?, "immich".to_string()),
+        "import-takeout" if !a.positional.is_empty() => (format!("takeout:{}", a.positional.join(",")), a.to.clone().unwrap_or_else(|| "immich".into())),
+        "import-takeout" => return Err(usage("import-takeout needs the Takeout archives or folder: gallery-syncher import-takeout <archive>...")),
         "download" => (format!("immich:{}", a.albums.join(",")), one_folder(a, "download")?),
         "scan" if a.from.is_none() => (one_folder(a, "scan")?, a.to.clone().unwrap_or_else(|| "immich".into())),
         _ => (
@@ -166,6 +171,9 @@ fn route_of(a: &Args) -> Result<(Place, Place), Fail> {
 
 fn admin_password(data: &DataDir) -> Result<String, Fail> {
     if let Ok(p) = std::env::var("GALLERY_SYNCHER_PASSWORD") {
+        if !data.has_vault() && p.chars().count() < gs_core::store::MIN_PASSWORD {
+            return Err(Fail("Use at least 8 characters for the Administrator Password. Nothing was saved.".into(), 1));
+        }
         return Ok(p);
     }
     if data.has_vault() {
@@ -173,6 +181,9 @@ fn admin_password(data: &DataDir) -> Result<String, Fail> {
     }
     let p = rpassword::prompt_password("Choose an Administrator Password for the saved sign-ins: ").map_err(|e| Fail(e.to_string(), 1))?;
     let again = rpassword::prompt_password("Type it again: ").map_err(|e| Fail(e.to_string(), 1))?;
+    if p.chars().count() < gs_core::store::MIN_PASSWORD {
+        return Err(Fail("Use at least 8 characters for the Administrator Password. Nothing was saved.".into(), 1));
+    }
     if p != again {
         return Err(Fail("The two passwords differ. Nothing was saved.".into(), 1));
     }
@@ -335,7 +346,8 @@ fn move_files(data: &DataDir, a: &Args, from: Place, to: Place, scan_only: bool)
     let state = Arc::new(Mutex::new(State::load(&data.state())?));
     let job = Job::new(transfer::plan(&*source)?);
     transfer::check(&job, &*source, &*dest, &state)?;
-    let drops = dest.drops(&job.items.lock().unwrap().iter().map(|i| i.asset.clone()).collect::<Vec<_>>());
+    let mut drops = source.notes();
+    drops.extend(dest.drops(&job.items.lock().unwrap().iter().map(|i| i.asset.clone()).collect::<Vec<_>>()));
     if !scan_only {
         let total = route::summarise(&job.items.lock().unwrap()).to_transfer;
         let runner = {
@@ -407,6 +419,8 @@ mod tests {
         assert_eq!(route_of(&args(&["scan", "/p"])).ok().unwrap().1, Place::Immich(vec![]));
         assert!(route_of(&args(&["transfer", "--from", "immich", "--to", "immich:x"])).is_err());
         assert!(route_of(&args(&["upload"])).is_err());
+        assert_eq!(route_of(&args(&["import-takeout", "/t/a.zip", "/t/b.zip"])).ok().unwrap().0, Place::Takeout(vec!["/t/a.zip".into(), "/t/b.zip".into()]));
+        assert!(route_of(&args(&["transfer", "--from", "immich", "--to", "takeout:/x.zip"])).is_ok(), "parsed; refused when run");
         assert!(parse(vec!["--email".into()]).is_err());
         assert!(parse(vec!["--bogus".into()]).is_err());
     }

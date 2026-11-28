@@ -144,6 +144,7 @@ mod tests {
             live_video: None,
             is_live_video: false,
             duration_ms: None,
+            archived: false,
         }
     }
 

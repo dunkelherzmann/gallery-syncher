@@ -37,6 +37,10 @@ pub trait Source: Send + Sync {
     fn describe(&self) -> String;
     /// Finds the assets. Live Photo pairs are linked by `live_video`.
     fn list(&self) -> Result<Vec<Asset>, String>;
+    /// What the window's notice line should say about this source after listing (files it couldn't match…).
+    fn notes(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// The SHA-1 when the source can tell it cheaply (a file to hash, a server that knows it).
     fn sha1(&self, asset: &Asset, state: &Mutex<State>) -> Option<String>;
     /// A local file with the asset's bytes: the file itself, or a copy fetched into `scratch`.
@@ -321,6 +325,7 @@ mod tests {
                 live_video,
                 is_live_video: false,
                 duration_ms: None,
+                archived: false,
             },
             selected: true,
             status: Status::Waiting,

@@ -5,6 +5,9 @@ use crate::vault;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+/// The shortest Administrator Password the app accepts when one is chosen.
+pub const MIN_PASSWORD: usize = 8;
+
 /// One saved Immich server. The password is never kept; the token is.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedServer {

@@ -95,6 +95,7 @@ impl Source for ImmichSource {
                         live_video: None,
                         is_live_video: true,
                         duration_ms: None,
+                        archived: false,
                     });
                     index.insert(video.clone(), out.len() - 1);
                     out.len() - 1

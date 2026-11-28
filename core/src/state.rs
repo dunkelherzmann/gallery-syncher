@@ -74,6 +74,17 @@ impl State {
         Ok(sha1)
     }
 
+    /// A SHA-1 remembered for something that isn't a plain file (a file inside an archive), by a key of its own,
+    /// while its size and modified time are unchanged.
+    pub fn known_sha1(&self, key: &str, size: u64, modified: i64) -> Option<String> {
+        self.data.hashes.get(key).filter(|h| h.size == size && h.modified == modified).map(|h| h.sha1.clone())
+    }
+
+    pub fn remember_sha1(&mut self, key: &str, size: u64, modified: i64, sha1: &str) {
+        self.data.hashes.insert(key.to_string(), Hashed { size, modified, sha1: sha1.to_string() });
+        self.dirty = true;
+    }
+
     /// Where this SHA-1 went at this destination, if it was sent before.
     pub fn sent(&self, destination: &str, sha1: &str) -> Option<&str> {
         self.data.sent.get(destination).and_then(|m| m.get(sha1)).map(String::as_str)

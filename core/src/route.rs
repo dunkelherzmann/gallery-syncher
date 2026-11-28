@@ -16,17 +16,20 @@ pub enum Place {
     /// The current Immich server; album names to read (empty: everything). As a destination the albums are ignored:
     /// files go into albums named as at the source.
     Immich(Vec<String>),
+    /// Google Takeout: archives (`.zip`, `.tgz`) or unpacked folders, read as one. A source only.
+    Takeout(Vec<PathBuf>),
 }
 
 impl Place {
-    /// `folder:<path>` (or a bare path), `immich`, `immich:<album>,<album>`.
+    /// `folder:<path>` (or a bare path), `immich`, `immich:<album>,<album>`, `takeout:<archive>,<archive>`.
     pub fn parse(text: &str) -> Result<Place, String> {
         let (kind, rest) = text.split_once(':').unwrap_or((text, ""));
         match kind {
             "immich" => Ok(Place::Immich(rest.split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect())),
             "folder" if !rest.is_empty() => Ok(Place::Folder(expand(rest))),
+            "takeout" if !rest.is_empty() => Ok(Place::Takeout(rest.split(',').map(str::trim).filter(|s| !s.is_empty()).map(expand).collect())),
             _ if text.contains('/') || text.starts_with('.') || text.starts_with('~') => Ok(Place::Folder(expand(text))),
-            _ => Err(format!("\"{text}\" isn't a place. Use folder:<path>, immich or immich:<album>,<album>.")),
+            _ => Err(format!("\"{text}\" isn't a place. Use folder:<path>, immich, immich:<album>,<album> or takeout:<archive>,<archive>.")),
         }
     }
 
@@ -65,6 +68,13 @@ pub fn source(place: &Place, server: Option<&Server>) -> Result<Arc<dyn Source>,
             }
             Ok(Arc::new(ImmichSource::new(server.clone(), ids)))
         }
+        Place::Takeout(inputs) => {
+            if inputs.is_empty() {
+                return Err("Choose the Takeout archives or folder first.".into());
+            }
+            let types = server.and_then(|s| s.media_types().ok());
+            Ok(Arc::new(crate::takeout::TakeoutSource::new(inputs.clone(), types)))
+        }
     }
 }
 
@@ -75,6 +85,7 @@ pub fn destination(place: &Place, server: Option<&Server>, scratch: &Path) -> Re
             let server = server.ok_or(NOT_SIGNED_IN)?;
             Ok(Arc::new(ImmichDestination { server: server.clone(), scratch: scratch.join("sidecars") }))
         }
+        Place::Takeout(_) => Err("Google Takeout can only be a source. To send to Google Photos, choose Google Photos.".into()),
     }
 }
 
@@ -126,6 +137,7 @@ mod tests {
         assert_eq!(Place::parse("immich:Beach, Family").unwrap(), Place::Immich(vec!["Beach".into(), "Family".into()]));
         assert_eq!(Place::parse("folder:/tmp/x").unwrap(), Place::Folder("/tmp/x".into()));
         assert_eq!(Place::parse("./pics").unwrap(), Place::Folder("./pics".into()));
+        assert_eq!(Place::parse("takeout:/a/t-001.zip, /a/t-002.zip").unwrap(), Place::Takeout(vec!["/a/t-001.zip".into(), "/a/t-002.zip".into()]));
         assert!(Place::parse("dropbox").is_err());
         assert!(Place::parse("folder:").is_err());
         assert!(Place::Immich(vec![]).same_kind(&Place::Immich(vec!["a".into()])));

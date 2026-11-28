@@ -37,14 +37,16 @@ const OPEN_DEST: KeyboardShortcut = KeyboardShortcut::new(Modifiers { shift: tru
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SourceKind {
     Folder,
+    Takeout,
     Immich,
 }
 
 impl SourceKind {
-    pub const ALL: [SourceKind; 2] = [SourceKind::Folder, SourceKind::Immich];
+    pub const ALL: [SourceKind; 3] = [SourceKind::Folder, SourceKind::Takeout, SourceKind::Immich];
     fn label(self) -> &'static str {
         match self {
             SourceKind::Folder => "Folder",
+            SourceKind::Takeout => "Google Takeout",
             SourceKind::Immich => "Immich",
         }
     }
@@ -85,11 +87,13 @@ pub struct Settings {
     pub to: DestKind,
     pub from_folder: Option<PathBuf>,
     pub to_folder: Option<PathBuf>,
+    /// The Takeout archives (or unpacked folder) chosen on this computer.
+    pub takeout: Vec<PathBuf>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { keep_on_top: false, appearance: Appearance::System, from: SourceKind::Folder, to: DestKind::Immich, from_folder: None, to_folder: None }
+        Settings { keep_on_top: false, appearance: Appearance::System, from: SourceKind::Folder, to: DestKind::Immich, from_folder: None, to_folder: None, takeout: Vec::new() }
     }
 }
 
@@ -379,8 +383,13 @@ impl AppState {
             let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
             if let Some(dir) = dropped.into_iter().find(|p| p.is_dir()) {
                 if !self.running() {
-                    self.settings.from = SourceKind::Folder;
-                    self.settings.from_folder = Some(dir);
+                    // On Google Takeout, a dropped folder is an unpacked Takeout; otherwise it is a folder to read.
+                    if self.settings.from == SourceKind::Takeout {
+                        self.settings.takeout = vec![dir];
+                    } else {
+                        self.settings.from = SourceKind::Folder;
+                        self.settings.from_folder = Some(dir);
+                    }
                     self.route_changed();
                 }
             }
@@ -479,6 +488,8 @@ impl AppState {
         let from = match self.settings.from {
             SourceKind::Folder => Place::Folder(self.settings.from_folder.clone().ok_or(None)?),
             SourceKind::Immich => Place::Immich(self.chosen_albums.clone()),
+            SourceKind::Takeout if self.settings.takeout.is_empty() => return Err(None),
+            SourceKind::Takeout => Place::Takeout(self.settings.takeout.clone()),
         };
         let to = match self.settings.to {
             DestKind::Folder => Place::Folder(self.settings.to_folder.clone().ok_or(None)?),
@@ -544,6 +555,15 @@ impl AppState {
 
     pub fn run(&mut self, command: Command) {
         match command {
+            Command::ChooseSource if self.settings.from == SourceKind::Takeout => {
+                if !self.running() {
+                    let picked = rfd::FileDialog::new().set_title("Choose the Takeout archives").add_filter("Takeout archives", &["zip", "tgz", "gz"]).pick_files();
+                    if let Some(files) = picked.filter(|f| !f.is_empty()) {
+                        self.settings.takeout = files;
+                        self.route_changed();
+                    }
+                }
+            }
             Command::ChooseSource => {
                 if !self.running() {
                     if let Some(dir) = rfd::FileDialog::new().set_title("Choose the folder to read").pick_folder() {
@@ -777,6 +797,10 @@ impl AppState {
     /// The Administrator Password sheet's OK: opens (or creates) the vault and saves a waiting sign-in.
     fn password_entered(&mut self, creating: bool, password: String, again: String, then: Option<SavedServer>) {
         let retry = |error: &str, then: Option<SavedServer>| Dialog::Password { creating, password: String::new(), again: String::new(), error: Some(error.to_string()), then };
+        if creating && password.chars().count() < gs_core::store::MIN_PASSWORD {
+            self.dialog = retry("Use at least 8 characters.", then);
+            return;
+        }
         if creating && password != again {
             self.dialog = retry("The two passwords differ.", then);
             return;
@@ -807,7 +831,8 @@ impl AppState {
         let w = self.work.as_ref()?;
         let dest = w.dest.as_ref()?;
         let assets: Vec<_> = w.job.items.lock().unwrap().iter().map(|i| i.asset.clone()).collect();
-        let drops = dest.drops(&assets);
+        let mut drops = w.source.as_ref().map(|s| s.notes()).unwrap_or_default();
+        drops.extend(dest.drops(&assets));
         if drops.is_empty() { None } else { Some(drops.join(" ")) }
     }
 
@@ -968,6 +993,29 @@ impl AppState {
                     }
                 }
                 SourceKind::Immich => self.album_picker(ui, running),
+                SourceKind::Takeout => {
+                    ui.add_enabled_ui(!running, |ui| {
+                        theme::field_look(ui);
+                        let r = egui::ComboBox::from_id_salt("takeout-from").width(150.0).icon(combo_chevron).selected_text("Files on this computer").show_ui(ui, |ui| {
+                            let _ = ui.selectable_label(true, "Files on this computer");
+                            ui.add_enabled(false, egui::Button::selectable(false, "Google Drive")).on_disabled_hover_text("Reading the archives from Google Drive comes with the Google account.");
+                        });
+                        r.response.on_hover_text("Read the Takeout archives from Google Drive, or from files on this computer.");
+                    });
+                    let n = self.settings.takeout.len();
+                    let text = match self.settings.takeout.as_slice() {
+                        [] => "No archives chosen".to_string(),
+                        [one] if one.is_dir() => one.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default(),
+                        _ => format!("{n} archive{}", if n == 1 { "" } else { "s" }),
+                    };
+                    let all = self.settings.takeout.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n");
+                    let colour = if n == 0 { theme::of(ui).secondary } else { ui.visuals().text_color() };
+                    ui.label(RichText::new(&text).color(colour)).on_hover_text(if all.is_empty() { "Choose the archives, or drop the unpacked folder on the window.".to_string() } else { all });
+                    let b = ui.add_enabled(!running, Button::new("Choose…"));
+                    if b.on_hover_text(format!("Choose the Takeout archives (.zip or .tgz). You can also drop an unpacked Takeout folder on the window. ({})", key(ui, &OPEN))).clicked() {
+                        *command = Some(Command::ChooseSource);
+                    }
+                }
             }
             ui.add_space(4.0);
             let arrow = ui.allocate_exact_size(vec2(26.0, 20.0), Sense::hover()).0;
@@ -1087,6 +1135,9 @@ impl AppState {
                         ui.painter().rect(rect, 5.0, palette.content, Stroke::new(1.0, palette.separator), egui::StrokeKind::Inside);
                     } else if response.hovered() {
                         ui.painter().rect_filled(rect, 5.0, palette.capsule);
+                    } else if i > 0 && self.filter != Filter::ALL[i - 1] {
+                        // A thin divider between two segments that aren't chosen.
+                        ui.painter().vline(rect.left(), rect.y_range().shrink(6.0), Stroke::new(1.0, palette.separator));
                     }
                     let font = if on { theme::bold(13.0) } else { FontId::proportional(13.0) };
                     let colour = if on { ui.visuals().strong_text_color() } else { ui.visuals().text_color() };
@@ -1193,8 +1244,11 @@ impl AppState {
                 let text = ui.visuals().text_color();
                 let name_font = FontId::proportional(13.5);
                 let max_name = (size_right - 70.0 - name_x).max(40.0);
-                let name = ui.painter().layout(item.asset.filename.clone(), name_font.clone(), text, max_name);
-                let name_galley = elide(ui, &item.asset.filename, name_font, text, max_name, name);
+                // A folder's rows show the name (the path is in the hover text); other sources' rows show the
+                // album or Takeout folder too, as in their mockups.
+                let shown = if self.settings.from == SourceKind::Folder { &item.asset.filename } else { &item.asset.relative };
+                let name = ui.painter().layout(shown.clone(), name_font.clone(), text, max_name);
+                let name_galley = elide(ui, shown, name_font, text, max_name, name);
                 ui.painter().galley(pos2(name_x, cy - name_galley.size().y / 2.0), name_galley, text);
                 ui.painter().text(pos2(size_right, cy), Align2::RIGHT_CENTER, size(item.asset.size), FontId::proportional(13.5), palette.secondary);
                 match &item.status {
@@ -1217,13 +1271,13 @@ impl AppState {
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
                 response.on_hover_ui(|ui| {
                     let mut head = match &item.asset.origin {
-                        gs_core::asset::Origin::File(p) => p.display().to_string(),
+                        gs_core::asset::Origin::File(p) => tilde(p),
                         _ => item.asset.relative.clone(),
                     };
                     if let Some(t) = item.asset.taken {
                         head.push_str(&format!(" · taken {}", t.format("%-d %b %Y")));
                     }
-                    ui.label(RichText::new(head).strong());
+                    ui.label(RichText::new(head).font(theme::bold(13.5)));
                     ui.label(format!("{}{}", size(item.asset.size), if item.asset.albums.is_empty() { String::new() } else { format!(" · albums: {}", item.asset.albums.join(", ")) }));
                     if let Status::Failed(why) = &item.status {
                         ui.label(why);
@@ -1256,7 +1310,7 @@ impl AppState {
         ui.painter().galley(at.min, g, palette.secondary);
         let r = ui.interact(at, ui.scope_id().with("empty"), Sense::hover());
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
-        if self.settings.from == SourceKind::Folder && !self.running() {
+        if matches!(self.settings.from, SourceKind::Folder | SourceKind::Takeout) && !self.running() {
             let b = ui.put(egui::Rect::from_center_size(c + vec2(0.0, 38.0), vec2(90.0, 26.0)), Button::new("Choose…"));
             if b.on_hover_text("Choose the folder to read. You can also drop a folder on the window.").clicked() {
                 *command = Some(Command::ChooseSource);
@@ -1384,7 +1438,7 @@ impl AppState {
                     if !p.has_focus() && password.is_empty() && again.is_empty() {
                         p.request_focus();
                     }
-                    let mut enter = p.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                    let mut enter = p.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && !password.is_empty();
                     if creating {
                         ui.add_space(6.0);
                         ui.label("Type it again");
@@ -1398,7 +1452,8 @@ impl AppState {
                     }
                     ui.add_space(14.0);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if default_button(ui, if creating { "Save" } else { "Unlock" }, true).on_hover_text(if creating { "Lock the saved servers with this password." } else { "Open the saved servers." }).clicked() || enter {
+                        let filled = !password.is_empty() && (!creating || !again.is_empty());
+                        if default_button(ui, if creating { "Save" } else { "Unlock" }, filled).on_hover_text(if creating { "Lock the saved servers with this password." } else { "Open the saved servers." }).clicked() || enter {
                             ok = true;
                         }
                         let hover = if then.is_some() { "Close without saving the sign-in." } else { "Carry on without the saved servers." };
@@ -1728,7 +1783,19 @@ fn state_words(s: &Status, text: Color32, weak: Color32) -> (String, Color32) {
 /// The short reason for the State column; the full message is in the row's hover text.
 fn short_reason(why: &str) -> String {
     let w = why.strip_prefix("Failed after 3 tries. ").unwrap_or(why);
-    let w = w.strip_prefix("The server answered ").map(|r| format!("server answered {r}")).unwrap_or_else(|| w.to_string());
+    if let Some(rest) = w.strip_prefix("The server answered ") {
+        let code: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        let meaning = match code.as_str() {
+            "400" => "refused",
+            "401" | "403" => "not allowed",
+            "404" => "not found",
+            "413" => "too large",
+            "429" => "too many requests",
+            c if c.starts_with('5') => "server error",
+            _ => "",
+        };
+        return if meaning.is_empty() { format!("server answered {code}") } else { format!("server answered {code} ({meaning})") };
+    }
     w.trim_end_matches('.').to_string()
 }
 
@@ -1815,15 +1882,21 @@ fn chevron(ui: &egui::Ui, c: egui::Pos2, colour: Color32) {
     ui.painter().line_segment([c + vec2(0.0, 2.5), c + vec2(4.5, -2.0)], s);
 }
 
+/// A path with `~` for the home folder.
+pub fn tilde(p: &std::path::Path) -> String {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let s = p.display().to_string();
+    match s.strip_prefix(&home) {
+        Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => format!("~{rest}"),
+        _ => s,
+    }
+}
+
 /// A folder path shown like a field, `~` for the home folder.
 fn path_field(ui: &mut egui::Ui, path: Option<&PathBuf>, empty: &str, width: f32) {
     let palette = theme::of(ui);
     let (text, colour) = match path {
-        Some(p) => {
-            let home = std::env::var("HOME").unwrap_or_default();
-            let s = p.display().to_string();
-            (if !home.is_empty() && s.starts_with(&home) { format!("~{}", &s[home.len()..]) } else { s }, ui.visuals().text_color())
-        }
+        Some(p) => (tilde(p), ui.visuals().text_color()),
         None => (empty.to_string(), palette.secondary),
     };
     let (rect, response) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
@@ -1935,7 +2008,8 @@ mod tests {
         assert_eq!(time_left(7800.0), "About 2 h 10 min left");
         assert_eq!(host("photos.family.lan:2283/"), "photos.family.lan");
         assert_eq!(host("http://10.0.0.5:2283"), "10.0.0.5");
-        assert_eq!(short_reason("Failed after 3 tries. The server answered 413: Request Entity Too Large"), "server answered 413: Request Entity Too Large");
+        assert_eq!(short_reason("Failed after 3 tries. The server answered 413: Request Entity Too Large"), "server answered 413 (too large)");
+        assert_eq!(short_reason("Failed after 3 tries. Failed: disk full"), "Failed: disk full");
     }
 
     #[test]

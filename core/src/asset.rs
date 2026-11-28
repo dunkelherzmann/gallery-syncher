@@ -25,6 +25,8 @@ pub enum Origin {
     File(PathBuf),
     /// An asset on the Immich server, by id.
     Immich(String),
+    /// A file inside an archive (a Takeout `.zip` or `.tgz`): the archive and the entry's path in it.
+    Archive(PathBuf, String),
 }
 
 /// One photo or video with everything the app knows about it. Sources fill what they know; destinations keep what
@@ -55,6 +57,9 @@ pub struct Asset {
     pub is_live_video: bool,
     /// Video length in milliseconds, when known.
     pub duration_ms: Option<u64>,
+    /// Archived: kept out of the timeline (Immich's archive, Google's archived flag).
+    #[serde(default)]
+    pub archived: bool,
 }
 
 impl Asset {

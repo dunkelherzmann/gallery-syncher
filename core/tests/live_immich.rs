@@ -50,6 +50,7 @@ fn asset_for(path: &Path) -> Asset {
         live_video: None,
         is_live_video: false,
         duration_ms: None,
+        archived: false,
     }
 }
 

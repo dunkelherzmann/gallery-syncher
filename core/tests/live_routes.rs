@@ -81,3 +81,51 @@ fn a_folder_goes_up_once_and_comes_back_with_its_metadata() {
     transfer::check(&again_down, &*back, &*fdest, &state).unwrap();
     assert_eq!(statuses(&again_down), vec![Status::AlreadyThere]);
 }
+
+#[test]
+fn a_takeout_zip_reaches_immich_with_its_album_date_place_and_favourite() {
+    let Some(t) = live_immich::test_server() else {
+        eprintln!("no scripts/hosts.env: live test skipped");
+        return;
+    };
+    use std::io::Write;
+    let mut server = Server::connect(&t.url, false).unwrap();
+    server.login(&t.email, &t.password).unwrap();
+    let d = tempfile::tempdir().unwrap();
+    let photo = live_immich::unique_jpeg(d.path(), "PXL_0001.jpg");
+    let album = format!("GS Takeout {}", std::process::id());
+    let json = r#"{"title":"PXL_0001.jpg","description":"Garden","photoTakenTime":{"timestamp":"1564827630"},"geoDataExif":{"latitude":9.9333,"longitude":-84.0833},"favorited":true}"#;
+    let zip_path = d.path().join("takeout-20261128T000000Z-001.zip");
+    let mut z = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+    let opts = zip::write::SimpleFileOptions::default();
+    for (name, bytes) in [
+        (format!("Takeout/Google Photos/{album}/PXL_0001.jpg"), std::fs::read(&photo).unwrap()),
+        (format!("Takeout/Google Photos/{album}/PXL_0001.jpg.supplemental-metadata.json"), json.as_bytes().to_vec()),
+        (format!("Takeout/Google Photos/{album}/metadata.json"), format!(r#"{{"title":"{album}"}}"#).into_bytes()),
+    ] {
+        z.start_file(name, opts).unwrap();
+        z.write_all(&bytes).unwrap();
+    }
+    z.finish().unwrap();
+
+    let state = Arc::new(Mutex::new(State::load(&d.path().join("state.json")).unwrap()));
+    let source: Arc<dyn transfer::Source> = Arc::new(gs_core::takeout::TakeoutSource::new(vec![zip_path], Some(server.media_types().unwrap())));
+    let dest: Arc<dyn transfer::Destination> = Arc::new(ImmichDestination { server: server.clone(), scratch: d.path().join("sidecars") });
+    let job = Job::new(transfer::plan(&*source).unwrap());
+    transfer::check(&job, &*source, &*dest, &state).unwrap();
+    transfer::run(job.clone(), source.clone(), dest.clone(), state.clone(), d.path().join("scratch"));
+    assert_eq!(statuses(&job), vec![Status::Done], "{:?}", job.error.lock().unwrap());
+    assert!(!d.path().join("scratch").exists(), "the pulled-out copy is gone");
+
+    // The album was made by name and holds the photo, with the JSON's details.
+    std::thread::sleep(std::time::Duration::from_secs(3)); // the server reads the sidecar in a background job
+    let id = server.albums().unwrap().into_iter().find(|a| a.name == album).expect("album made").id;
+    let got = server.assets(Some(&id)).unwrap();
+    assert_eq!(got.len(), 1);
+    let a = &got[0];
+    assert!(a.favorite, "favourite");
+    assert_eq!(a.taken.timestamp(), 1564827630, "date from the JSON");
+    assert_eq!(a.description.as_deref(), Some("Garden"));
+    let l = a.location.expect("place from the JSON, through the sidecar");
+    assert!((l.latitude - 9.9333).abs() < 0.01 && (l.longitude + 84.0833).abs() < 0.01, "{l:?}");
+}

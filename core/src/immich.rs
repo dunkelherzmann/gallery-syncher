@@ -303,6 +303,8 @@ impl Server {
         }
         if asset.is_live_video {
             fields.push(("visibility", "hidden".into()));
+        } else if asset.archived {
+            fields.push(("visibility", "archive".into()));
         }
         if let Some(id) = live_video_id {
             fields.push(("livePhotoVideoId", id.to_string()));
@@ -424,6 +426,8 @@ pub struct RemoteAsset {
     pub checksum: String,
     pub live_video_id: Option<String>,
     pub hidden: bool,
+    /// In the server's archive.
+    pub archived: bool,
 }
 
 impl RemoteAsset {
@@ -455,6 +459,7 @@ impl RemoteAsset {
             checksum: s("checksum").unwrap_or_default().to_string(),
             live_video_id: s("livePhotoVideoId").map(str::to_string),
             hidden: s("visibility") == Some("hidden"),
+            archived: s("visibility") == Some("archive"),
         })
     }
 
@@ -476,6 +481,7 @@ impl RemoteAsset {
             live_video: None,
             is_live_video: self.hidden && self.kind == Kind::Video,
             duration_ms: None,
+            archived: self.archived,
         }
     }
 }
