@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Gallery Syncher
+Comment=Move photos and videos, with their metadata, between a folder, Immich, iCloud Photos and Google Photos
+Exec=gallery-syncher
+Icon=org.gallerysyncher.app
+Terminal=false
+Categories=Graphics;Photography;
+Keywords=photos;videos;immich;icloud;google;takeout;backup;
+StartupWMClass=org.gallerysyncher.app

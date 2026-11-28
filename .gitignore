@@ -10,3 +10,6 @@ app/tests/snapshots/*.new.png
 version.txt
 linux/.flatpak-builder/
 linux/build/
+app/tests/snapshots-*/*.diff.png
+app/tests/snapshots-*/*.old.png
+app/tests/snapshots-*/*.new.png

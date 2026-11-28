@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.gallerysyncher.app</id>
+  <name>Gallery Syncher</name>
+  <summary>Move photos and videos with their metadata</summary>
+  <metadata_license>MIT</metadata_license>
+  <developer id="io.github.dunkelherzmann"><name>dunkelherzmann</name></developer>
+  <description>
+    <p>Moves photos and videos, with their dates, places, favourites and albums, between a folder, an Immich server, Apple's export of iCloud Photos and Google Takeout. A testing app, provided as is, without support.</p>
+  </description>
+  <launchable type="desktop-id">org.gallerysyncher.app.desktop</launchable>
+  <content_rating type="oars-1.1"/>
+</component>

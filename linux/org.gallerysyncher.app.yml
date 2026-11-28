@@ -1,0 +1,42 @@
+# Gallery Syncher for Linux as a Flatpak. Build it on Linux with linux/scripts/build.sh [--install].
+id: org.gallerysyncher.app
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: gallery-syncher
+finish-args:
+  - --share=ipc
+  # Immich servers, and the local AI model that names albums.
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Folders to read and save into, and the exports and Takeout archives, wherever the user keeps them.
+  - --filesystem=home
+  # Screen readers and other assistive tools find the window through the accessibility bus.
+  - --talk-name=org.a11y.Bus
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  # Local builds fetch the crates with cargo (a Flathub build would vendor them).
+  build-args:
+    - --share=network
+  env:
+    CARGO_HOME: /run/build/gallery-syncher/cargo
+modules:
+  - name: gallery-syncher
+    buildsystem: simple
+    build-commands:
+      - sh linux/install.sh /app
+    sources:
+      - type: dir
+        path: ..
+        skip:
+          - target
+          - linux/.flatpak-builder
+          - linux/build
+          - dist
+          - .build
+          - .git
+          - .investigation
