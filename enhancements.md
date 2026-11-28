@@ -2,15 +2,15 @@
 
 - [ ] 2026-11-28 (Mac, Linux, Windows): A Rust egui app that uploads photos, videos and their metadata to an Immich server the same way the Immich Android and iOS apps do, signing in with the server's URL, email and password like the mobile app. Work locally until there is a working prototype.
   - [ ] Mac
-  - [ ] Linux
+  - [x] Linux
   - [ ] Windows
 - [ ] 2026-11-28 (Mac, Linux, Windows): Upload every asset inside a chosen folder (and its subfolders) to the Immich server.
   - [x] Mac
-  - [ ] Linux
+  - [x] Linux
   - [ ] Windows
 - [ ] 2026-11-28 (Mac, Linux, Windows): Transfer assets from iCloud Photos to Immich and from Immich to iCloud Photos, if a way can be found.
   - [ ] Mac
-  - [ ] Linux
+  - [x] Linux
   - [ ] Windows
 - [ ] 2026-11-28 (Mac, Linux, Windows): Transfer assets from Google Photos to Immich and from Immich to Google Photos, if a way can be found.
   - [ ] Mac
@@ -32,3 +32,7 @@
   - [ ] Mac
   - [ ] Linux
   - [ ] Windows
+- [ ] 2026-11-28 (Linux), found in testing: Keep on Top on GNOME Wayland, which ignores an app's own request: the app installs its own GNOME Shell helper (`keep-on-top@gallerysyncher.org`) and asks it over the session bus. Installing and the "log out and back in once" message are checked on the Linux machine; that the window then stays above others needs a fresh login there, not done yet (it would close Herbert's open windows).
+  - [ ] Linux
+- [ ] 2026-11-28 (Linux), found in testing: the portable Linux variant (a single binary to run without installing), beside the Flatpak (product rule: two variants per system).
+  - [ ] Linux
