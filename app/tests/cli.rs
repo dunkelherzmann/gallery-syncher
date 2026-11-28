@@ -104,6 +104,37 @@ fn a_takeout_folder_goes_to_a_folder_with_its_dates_and_a_note_for_unmatched_fil
 }
 
 #[test]
+fn apples_export_goes_to_a_folder_with_albums_favourites_and_dates() {
+    let d = tempfile::tempdir().unwrap();
+    let part = d.path().join("iCloud Photos Part 1 of 1");
+    jpeg(&part.join("Photos"), "IMG_0001.JPG");
+    jpeg(&part.join("Photos"), "IMG_0002.JPG");
+    jpeg(&part.join("Photos"), "GONE.JPG");
+    std::fs::write(
+        part.join("Photos/Photo Details.csv"),
+        "imgName,fileChecksum,favorite,hidden,deleted,originalCreationDate,viewCount,importDate\n\
+         IMG_0001.JPG,x,yes,no,no,Saturday June 4,2022 12:11 PM GMT,0,Saturday June 4,2022 12:11 PM GMT\n\
+         IMG_0002.JPG,y,no,no,no,Monday December 25,2023 7:05 AM GMT,0,Monday December 25,2023 7:05 AM GMT\n\
+         GONE.JPG,z,no,no,yes,Monday December 25,2023 7:05 AM GMT,0,Monday December 25,2023 7:05 AM GMT\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(part.join("Albums")).unwrap();
+    std::fs::write(part.join("Albums/Beach.csv"), "Images\nIMG_0001.JPG\n").unwrap();
+    let out = d.path().join("out");
+    let o = gs(d.path(), &["import-apple-export", part.to_str().unwrap(), "--to", &format!("folder:{}", out.display()), "--json"], &[]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(json(&o)["summary"]["done"], 2, "the deleted photo is left out");
+    let beach = out.join("Beach/IMG_0001.JPG");
+    let secs = |p: &Path| std::fs::metadata(p).unwrap().modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    assert_eq!(secs(&beach), 1654344660, "the export's date (2022-06-04 12:11 GMT) as the file's time");
+    let sidecar = std::fs::read_to_string(out.join("Beach/IMG_0001.JPG.xmp")).expect("a sidecar for the favourite");
+    assert!(sidecar.contains("Rating=\"5\"") || sidecar.contains("<xmp:Rating>5"), "{sidecar}");
+    let other = walk(&out).into_iter().find(|p| p.ends_with("IMG_0002.JPG")).expect("the photo outside albums");
+    assert_eq!(secs(&other), 1703487900);
+    assert!(!walk(&out).iter().any(|p| p.ends_with("GONE.JPG")));
+}
+
+#[test]
 fn immich_commands_need_a_sign_in() {
     let d = tempfile::tempdir().unwrap();
     let o = gs(d.path(), &["upload", d.path().to_str().unwrap()], &[]);

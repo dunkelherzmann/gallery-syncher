@@ -379,6 +379,7 @@ fn a_running_transfer_shows_progress_a_failure_and_pauses() {
 /// From iCloud Photos to Immich, scanned and ready (design/icloud-ready-*): the slot's text, the notice with its
 /// option, Start as the default button. Made-up rows: the test never touches the Photos library.
 #[test]
+#[cfg(target_os = "macos")]
 fn icloud_photos_to_immich_ready() {
     let mut results = egui_kittest::SnapshotResults::default();
     for (theme, mode) in THEMES {
@@ -410,6 +411,45 @@ fn icloud_photos_to_immich_ready() {
         h.run_ok();
         assert!(st(&h).settings.edited_originals, "the option is remembered");
         assert!(st(&h).work.is_none(), "the rescan stopped before reading Photos");
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
+}
+
+/// Linux and Windows read iCloud Photos from Apple's export: the From list offers it in place of the Photos library,
+/// and Linux's To list leaves out iCloud Photos, which it can't write into (spec 3.3).
+#[test]
+#[cfg(not(target_os = "macos"))]
+fn apples_export_to_immich_ready() {
+    assert!(SourceKind::ALL.contains(&SourceKind::AppleExport) && !SourceKind::ALL.contains(&SourceKind::Photos));
+    assert_eq!(DestKind::ALL.contains(&DestKind::Photos), cfg!(windows));
+    let mut results = egui_kittest::SnapshotResults::default();
+    for (theme, mode) in THEMES {
+        let d = folder(&format!("apple-export-{mode}"));
+        let parts = vec![d.join("iCloud Photos Part 1 of 2.zip"), d.join("iCloud Photos Part 2 of 2.zip")];
+        let mut h = window(theme, d.join("data"), |s| {
+            s.settings.from = SourceKind::AppleExport;
+            s.settings.apple_export = parts.clone();
+            s.settings.to = DestKind::Immich;
+            s.state = None;
+            s.server_state = ServerState::SignedIn("Home server".into());
+            s.rescan = false;
+            let row = |name: &str, kind, size| Item { asset: asset(name, "", kind, size), selected: true, status: Status::Waiting, sha1: None, sent_as: None };
+            let items = vec![
+                row("IMG_0001.HEIC", Kind::Photo, 2_800_000),
+                row("IMG_0001.MOV", Kind::Video, 2_100_000),
+                row("IMG_0002.JPG", Kind::Photo, 4_200_000),
+                row("IMG_0003.HEIC", Kind::Photo, 3_000_000),
+            ];
+            s.work = Some(Work { job: Job::new(items), source: None, dest: None, started: (0, 0), reading: Default::default() });
+            s.phase = Phase::Ready;
+        });
+        h.run_ok();
+        shows(&h, "Apple Export");
+        shows(&h, "2 parts");
+        shows(&h, "Ready · 4 to transfer");
+        away(&mut h);
+        picture(&mut h, &format!("apple-export-ready-{mode}"));
         results.extend_harness(&mut h);
     }
     results.unwrap();
