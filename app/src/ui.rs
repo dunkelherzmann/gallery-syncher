@@ -42,16 +42,26 @@ const OPEN_DEST: KeyboardShortcut = KeyboardShortcut::new(Modifiers { shift: tru
 pub enum SourceKind {
     Folder,
     Photos,
+    /// Apple's data export of iCloud Photos, where there is no Photos library (Linux, Windows; spec 3.3).
+    AppleExport,
     Takeout,
     Immich,
 }
 
 impl SourceKind {
-    pub const ALL: [SourceKind; 4] = [SourceKind::Folder, SourceKind::Photos, SourceKind::Takeout, SourceKind::Immich];
+    /// The From list: iCloud Photos is the Photos library on the Mac, the iCloud for Windows folder or Apple's export
+    /// on Windows, and Apple's export on Linux.
+    #[cfg(target_os = "macos")]
+    pub const ALL: &[SourceKind] = &[SourceKind::Folder, SourceKind::Photos, SourceKind::Takeout, SourceKind::Immich];
+    #[cfg(windows)]
+    pub const ALL: &[SourceKind] = &[SourceKind::Folder, SourceKind::Photos, SourceKind::AppleExport, SourceKind::Takeout, SourceKind::Immich];
+    #[cfg(not(any(target_os = "macos", windows)))]
+    pub const ALL: &[SourceKind] = &[SourceKind::Folder, SourceKind::AppleExport, SourceKind::Takeout, SourceKind::Immich];
     fn label(self) -> &'static str {
         match self {
             SourceKind::Folder => "Folder",
             SourceKind::Photos => "iCloud Photos",
+            SourceKind::AppleExport => "Apple Export",
             SourceKind::Takeout => "Google Takeout",
             SourceKind::Immich => "Immich",
         }
@@ -67,7 +77,11 @@ pub enum DestKind {
 }
 
 impl DestKind {
-    pub const ALL: [DestKind; 3] = [DestKind::Immich, DestKind::Photos, DestKind::Folder];
+    /// The To list. Linux can't write into iCloud Photos (spec 3.3), so it isn't offered there.
+    #[cfg(not(target_os = "linux"))]
+    pub const ALL: &[DestKind] = &[DestKind::Immich, DestKind::Photos, DestKind::Folder];
+    #[cfg(target_os = "linux")]
+    pub const ALL: &[DestKind] = &[DestKind::Immich, DestKind::Folder];
     fn label(self) -> &'static str {
         match self {
             DestKind::Immich => "Immich",
@@ -97,13 +111,15 @@ pub struct Settings {
     pub to_folder: Option<PathBuf>,
     /// The Takeout archives (or unpacked folder) chosen on this computer.
     pub takeout: Vec<PathBuf>,
+    /// The parts of Apple's export (`.zip` files) or the folder they unpack to.
+    pub apple_export: Vec<PathBuf>,
     /// From iCloud Photos: also send the original of each edited photo (off by default; spec 3.2).
     pub edited_originals: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { keep_on_top: false, appearance: Appearance::System, from: SourceKind::Folder, to: DestKind::Immich, from_folder: None, to_folder: None, takeout: Vec::new(), edited_originals: false }
+        Settings { keep_on_top: false, appearance: Appearance::System, from: SourceKind::Folder, to: DestKind::Immich, from_folder: None, to_folder: None, takeout: Vec::new(), apple_export: Vec::new(), edited_originals: false }
     }
 }
 
@@ -407,6 +423,8 @@ impl AppState {
                     // On Google Takeout, a dropped folder is an unpacked Takeout; otherwise it is a folder to read.
                     if self.settings.from == SourceKind::Takeout {
                         self.settings.takeout = vec![dir];
+                    } else if self.settings.from == SourceKind::AppleExport {
+                        self.settings.apple_export = vec![dir];
                     } else {
                         self.settings.from = SourceKind::Folder;
                         self.settings.from_folder = Some(dir);
@@ -528,6 +546,8 @@ impl AppState {
             SourceKind::Takeout if self.settings.takeout.is_empty() => return Err(None),
             SourceKind::Takeout => Place::Takeout(self.settings.takeout.clone()),
             SourceKind::Photos => Place::Photos(self.settings.edited_originals),
+            SourceKind::AppleExport if self.settings.apple_export.is_empty() => return Err(None),
+            SourceKind::AppleExport => Place::AppleExport(self.settings.apple_export.clone()),
         };
         let to = match self.settings.to {
             DestKind::Folder => Place::Folder(self.settings.to_folder.clone().ok_or(None)?),
@@ -601,6 +621,15 @@ impl AppState {
                     let picked = rfd::FileDialog::new().set_title("Choose the Takeout archives").add_filter("Takeout archives", &["zip", "tgz", "gz"]).pick_files();
                     if let Some(files) = picked.filter(|f| !f.is_empty()) {
                         self.settings.takeout = files;
+                        self.route_changed();
+                    }
+                }
+            }
+            Command::ChooseSource if self.settings.from == SourceKind::AppleExport => {
+                if !self.running() {
+                    let picked = rfd::FileDialog::new().set_title("Choose the parts of Apple's export").add_filter("Apple's export", &["zip"]).pick_files();
+                    if let Some(files) = picked.filter(|f| !f.is_empty()) {
+                        self.settings.apple_export = files;
                         self.route_changed();
                     }
                 }
@@ -1026,7 +1055,7 @@ impl AppState {
             ui.add_enabled_ui(!running, |ui| {
                 theme::field_look(ui);
                 let r = egui::ComboBox::from_id_salt("from").width(130.0).icon(combo_chevron).selected_text(from.label()).show_ui(ui, |ui| {
-                    for k in SourceKind::ALL {
+                    for &k in SourceKind::ALL {
                         ui.selectable_value(&mut from, k, k.label());
                     }
                 });
@@ -1052,6 +1081,25 @@ impl AppState {
                 SourceKind::Photos => {
                     ui.label(RichText::new("Photos library on this Mac").color(theme::of(ui).secondary))
                         .on_hover_text("The Photos library, which Photos keeps in step with iCloud Photos. macOS asks once for access.");
+                }
+                SourceKind::AppleExport => {
+                    let parts = &self.settings.apple_export;
+                    let text = match parts.as_slice() {
+                        [] => "No export chosen".to_string(),
+                        [one] => one.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default(),
+                        _ => format!("{} parts", parts.len()),
+                    };
+                    let all = parts.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n");
+                    let colour = if parts.is_empty() { theme::of(ui).secondary } else { ui.visuals().text_color() };
+                    ui.label(RichText::new(&text).color(colour)).on_hover_text(if all.is_empty() {
+                        "Apple's copy of your iCloud Photos, from privacy.apple.com (Request a copy of your data). Choose its .zip parts, or drop the unpacked folder on the window.".to_string()
+                    } else {
+                        all
+                    });
+                    let b = ui.add_enabled(!running, Button::new("Choose…"));
+                    if b.on_hover_text(format!("Choose the .zip parts of Apple's export. You can also drop the unpacked folder on the window. ({})", key(ui, &OPEN))).clicked() {
+                        *command = Some(Command::ChooseSource);
+                    }
                 }
                 SourceKind::Takeout => {
                     ui.add_enabled_ui(!running, |ui| {
@@ -1090,7 +1138,7 @@ impl AppState {
             ui.add_enabled_ui(!running, |ui| {
                 theme::field_look(ui);
                 let r = egui::ComboBox::from_id_salt("to").width(130.0).icon(combo_chevron).selected_text(to.label()).show_ui(ui, |ui| {
-                    for k in DestKind::ALL {
+                    for &k in DestKind::ALL {
                         ui.selectable_value(&mut to, k, k.label());
                     }
                 });
@@ -1384,7 +1432,7 @@ impl AppState {
         ui.painter().galley(at.min, g, palette.secondary);
         let r = ui.interact(at, ui.scope_id().with("empty"), Sense::hover());
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
-        if matches!(self.settings.from, SourceKind::Folder | SourceKind::Takeout) && !self.running() && self.phase != Phase::Reading {
+        if matches!(self.settings.from, SourceKind::Folder | SourceKind::Takeout | SourceKind::AppleExport) && !self.running() && self.phase != Phase::Reading {
             let b = ui.put(egui::Rect::from_center_size(c + vec2(0.0, 38.0), vec2(90.0, 26.0)), Button::new("Choose…"));
             if b.on_hover_text("Choose the folder to read. You can also drop a folder on the window.").clicked() {
                 *command = Some(Command::ChooseSource);

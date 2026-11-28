@@ -13,9 +13,12 @@ fn main() {
     if let Some(head) = git(&["rev-parse", "--git-path", "logs/HEAD"]) {
         println!("cargo:rerun-if-changed={head}");
     }
+    println!("cargo:rerun-if-changed=../version.txt");
+    // A build without git history (the Linux Flatpak) gets the version from version.txt, which its build script writes.
+    let written = std::fs::read_to_string("../version.txt").ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     let base = std::fs::read_to_string("../VERSION").unwrap_or_default().trim().to_string();
     let patch = git(&["log", "-1", "--format=%H", "--", "../VERSION"]).and_then(|since| git(&["rev-list", "--count", &format!("{since}..HEAD")])).unwrap_or_else(|| "0".into());
-    let version = format!("{base}.{patch}");
+    let version = written.unwrap_or(format!("{base}.{patch}"));
     println!("cargo:rustc-env=GS_VERSION={version}");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         windows_resources(&version);

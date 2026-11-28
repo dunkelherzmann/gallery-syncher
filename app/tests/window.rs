@@ -77,15 +77,17 @@ fn wait(h: &mut H<'_>, what: &str, done: impl Fn(&AppState) -> bool) {
     }
 }
 
-/// Saves the picture for a look and checks it against its snapshot. Each system has its own snapshots (fonts and
-/// colours differ): the Mac's in `tests/snapshots`, the others' in `tests/snapshots-windows` and `-linux`.
+/// Saves the picture for a look and checks it against its snapshot.
 fn picture(h: &mut H<'_>, name: &str) {
     look(h, name);
-    let dir = match std::env::consts::OS {
-        "macos" => "tests/snapshots".to_string(),
-        os => format!("tests/snapshots-{os}"),
-    };
-    h.snapshot_options(name, &egui_kittest::SnapshotOptions::new().output_path(Path::new(env!("CARGO_MANIFEST_DIR")).join(dir)));
+    h.snapshot_options(name, &egui_kittest::SnapshotOptions::new().output_path(snapshots()));
+}
+
+/// Each system keeps its own snapshots, drawn with its own fonts and colours: the Mac's in `tests/snapshots`, the
+/// others' in `tests/snapshots-<system>` (`snapshots-linux`, `snapshots-windows`).
+fn snapshots() -> PathBuf {
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    if cfg!(target_os = "macos") { tests.join("snapshots") } else { tests.join(format!("snapshots-{}", std::env::consts::OS)) }
 }
 
 /// A picture for a look only, for states that depend on the test server.

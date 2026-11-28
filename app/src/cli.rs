@@ -29,6 +29,8 @@ Commands:
   upload <folder>              Upload a folder (subfolders included) to the current server.
   import-takeout <archive>...  Upload a Google Takeout (its .zip or .tgz parts, or the unpacked folder) to the
                                current server, with each photo's date, place, favourite and albums.
+  import-apple-export <zip>... Upload Apple's export of iCloud Photos (privacy.apple.com; its .zip parts or the
+                               unpacked folder) to the current server, with favourites, hidden photos and albums.
   download <folder>            Download from the current server into a folder, a subfolder per album.
                                Option: --album <name> (repeat it; everything when left out).
   photos-to-immich             Upload the Mac's Photos library (iCloud Photos) to the current server, with
@@ -37,7 +39,8 @@ Commands:
   transfer --from <place> --to <place>
                                Any source to any destination. Places: folder:<path>, immich,
                                immich:<album>,<album>, photos (photos:edited-originals also sends the
-                               original of each edited photo), takeout:<archive>,<archive> (a source only).
+                               original of each edited photo), takeout:<archive>,<archive> and
+                               apple-export:<zip>,<zip> (Apple's export of iCloud Photos; sources only).
                                scan takes --from and --to the same way.
   status                       The current server, whether you're signed in, and what the app remembers.
   albums                       The automatic albums the current server's photos suggest (trips and events).
@@ -169,7 +172,7 @@ fn dispatch(a: Args) -> Out {
             crate::mcp::serve_http(&data, a.http.unwrap_or(0), &token).map(|_| (json!(null), String::new(), 0)).map_err(|e| Fail(e, 1))
         }
         "mcp" => crate::mcp::serve(&data).map(|_| (json!(null), String::new(), 0)).map_err(|e| Fail(e, 1)),
-        "scan" | "transfer" | "upload" | "download" | "import-takeout" | "photos-to-immich" | "immich-to-photos" => {
+        "scan" | "transfer" | "upload" | "download" | "import-takeout" | "import-apple-export" | "photos-to-immich" | "immich-to-photos" => {
             let (from, to) = route_of(&a)?;
             move_files(&data, &a, from, to, a.command == "scan")
         }
@@ -190,6 +193,8 @@ fn route_of(a: &Args) -> Result<(Place, Place), Fail> {
         "upload" => (one_folder(a, "upload")?, "immich".to_string()),
         "import-takeout" if !a.positional.is_empty() => (format!("takeout:{}", a.positional.join(",")), a.to.clone().unwrap_or_else(|| "immich".into())),
         "import-takeout" => return Err(usage("import-takeout needs the Takeout archives or folder: gallery-syncher import-takeout <archive>...")),
+        "import-apple-export" if !a.positional.is_empty() => (format!("apple-export:{}", a.positional.join(",")), a.to.clone().unwrap_or_else(|| "immich".into())),
+        "import-apple-export" => return Err(usage("import-apple-export needs the export's .zip parts or folder: gallery-syncher import-apple-export <zip>...")),
         "download" => (format!("immich:{}", a.albums.join(",")), one_folder(a, "download")?),
         "photos-to-immich" => ("photos".to_string(), "immich".to_string()),
         "immich-to-photos" => (format!("immich:{}", a.albums.join(",")), "photos".to_string()),
@@ -508,6 +513,8 @@ mod tests {
         assert!(route_of(&args(&["upload"])).is_err());
         assert_eq!(route_of(&args(&["import-takeout", "/t/a.zip", "/t/b.zip"])).ok().unwrap().0, Place::Takeout(vec!["/t/a.zip".into(), "/t/b.zip".into()]));
         assert!(route_of(&args(&["transfer", "--from", "immich", "--to", "takeout:/x.zip"])).is_ok(), "parsed; refused when run");
+        assert_eq!(route_of(&args(&["import-apple-export", "/e/Part 1.zip"])).ok().unwrap(), (Place::AppleExport(vec!["/e/Part 1.zip".into()]), Place::Immich(vec![])));
+        assert!(route_of(&args(&["import-apple-export"])).is_err());
         assert!(parse(vec!["--email".into()]).is_err());
         assert!(parse(vec!["--bogus".into()]).is_err());
     }
