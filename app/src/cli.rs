@@ -3,6 +3,7 @@
 //! Passwords are never taken as arguments: the Administrator Password comes from `GALLERY_SYNCHER_PASSWORD` or is
 //! asked for, and so is the Immich password (`IMMICH_PASSWORD`).
 
+use crate::ui::host;
 use gs_core::immich::Server;
 use gs_core::route::{self, Place, Summary};
 use gs_core::state::State;
@@ -213,12 +214,6 @@ fn servers(data: &DataDir, _a: &Args) -> Out {
     Ok((json!({ "servers": list }), text, 0))
 }
 
-/// The host name from a URL, for a server's default name.
-fn host(url: &str) -> String {
-    let u = gs_core::immich::normalise_url(url);
-    let rest = u.split_once("://").map(|(_, r)| r).unwrap_or(&u);
-    rest.split(['/', ':']).next().unwrap_or(rest).to_string()
-}
 
 fn login(data: &DataDir, a: &Args) -> Out {
     let [url] = a.positional.as_slice() else { return Err(usage("login needs the server's address: gallery-syncher login <url> --email <email>.")) };
@@ -418,8 +413,6 @@ mod tests {
 
     #[test]
     fn names_and_sizes_read_plainly() {
-        assert_eq!(host("photos.family.lan:2283/"), "photos.family.lan");
-        assert_eq!(host("http://10.0.0.5:2283"), "10.0.0.5");
         assert_eq!(size(999), "999 bytes");
         assert_eq!(size(1_500_000), "1.5 MB");
     }

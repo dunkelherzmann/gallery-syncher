@@ -1,0 +1,1931 @@
+//! The window (design/layout.md): the header row with the server picker, 📌 and ☰; the route row; the notice
+//! line; the scan summary; the list bar; the transfer list; the footer; and the sheets. A thin layer over the core:
+//! the reading, hashing and sending run on other threads through `gs_core::transfer`.
+
+use crate::{cli::size, theme, APP_NAME, AUTHOR, TAGLINE, VERSION};
+use egui::{pos2, vec2, Align, Align2, Button, Color32, FontId, Key, KeyboardShortcut, Layout, Modifiers, RichText, Sense, Stroke};
+use gs_core::immich::{normalise_url, Album, Server};
+use gs_core::route::{self, Place, Summary};
+use gs_core::state::State;
+use gs_core::store::{DataDir, SavedServer, Secrets};
+use gs_core::transfer::{self, Destination, Job, Source, Status};
+use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+pub const MIN_WIDTH: f32 = 900.0;
+pub const MIN_HEIGHT: f32 = 560.0;
+
+const START: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Enter);
+const PAUSE: KeyboardShortcut = KeyboardShortcut::new(Modifiers { alt: true, ..Modifiers::COMMAND }, Key::P);
+const CANCEL: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Escape);
+const RETRY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::R);
+const FIND: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::F);
+const SELECT_ALL: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::A);
+const DESELECT_ALL: KeyboardShortcut = KeyboardShortcut::new(Modifiers { shift: true, ..Modifiers::COMMAND }, Key::A);
+const KEEP_ON_TOP: KeyboardShortcut = KeyboardShortcut::new(Modifiers { alt: true, ..Modifiers::COMMAND }, Key::T);
+const SETTINGS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Comma);
+const HELP: KeyboardShortcut = KeyboardShortcut::new(Modifiers { shift: true, ..Modifiers::COMMAND }, Key::Slash);
+const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
+const OPEN_DEST: KeyboardShortcut = KeyboardShortcut::new(Modifiers { shift: true, ..Modifiers::COMMAND }, Key::O);
+
+/// Where the photos and videos come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SourceKind {
+    Folder,
+    Immich,
+}
+
+impl SourceKind {
+    pub const ALL: [SourceKind; 2] = [SourceKind::Folder, SourceKind::Immich];
+    fn label(self) -> &'static str {
+        match self {
+            SourceKind::Folder => "Folder",
+            SourceKind::Immich => "Immich",
+        }
+    }
+}
+
+/// Where they go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DestKind {
+    Immich,
+    Folder,
+}
+
+impl DestKind {
+    pub const ALL: [DestKind; 2] = [DestKind::Immich, DestKind::Folder];
+    fn label(self) -> &'static str {
+        match self {
+            DestKind::Immich => "Immich",
+            DestKind::Folder => "Folder",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// What the app remembers about the window between runs (`settings.json` in the data folder).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub keep_on_top: bool,
+    pub appearance: Appearance,
+    pub from: SourceKind,
+    pub to: DestKind,
+    pub from_folder: Option<PathBuf>,
+    pub to_folder: Option<PathBuf>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { keep_on_top: false, appearance: Appearance::System, from: SourceKind::Folder, to: DestKind::Immich, from_folder: None, to_folder: None }
+    }
+}
+
+/// The list's state filter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Filter {
+    All,
+    Waiting,
+    Active,
+    Done,
+    AlreadyThere,
+    Failed,
+}
+
+impl Filter {
+    const ALL: [Filter; 6] = [Filter::All, Filter::Waiting, Filter::Active, Filter::Done, Filter::AlreadyThere, Filter::Failed];
+    fn label(self) -> &'static str {
+        match self {
+            Filter::All => "All",
+            Filter::Waiting => "Waiting",
+            Filter::Active => "Active",
+            Filter::Done => "Done",
+            Filter::AlreadyThere => "Already there",
+            Filter::Failed => "Failed",
+        }
+    }
+    fn keeps(self, s: &Status) -> bool {
+        match self {
+            Filter::All => true,
+            Filter::Waiting => *s == Status::Waiting,
+            Filter::Active => matches!(s, Status::Active(..)),
+            Filter::Done => *s == Status::Done,
+            Filter::AlreadyThere => *s == Status::AlreadyThere,
+            Filter::Failed => matches!(s, Status::Failed(_)),
+        }
+    }
+}
+
+/// The header's server picker, by what is known of the current server.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ServerState {
+    /// Saved servers exist but the vault isn't open.
+    Locked,
+    NoServer,
+    Connecting(String),
+    SignedIn(String),
+    /// The saved sign-in no longer works, or the server didn't answer.
+    Lost(String, String),
+}
+
+/// The Sign In sheet's server check.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Check {
+    NotYet,
+    Checking,
+    Found(String),
+    Failed(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SignInForm {
+    pub url: String,
+    pub email: String,
+    pub password: String,
+    pub name: String,
+    pub trust: bool,
+    pub check: Check,
+    /// The address the check was made for.
+    pub checked: String,
+    /// A refused login, shown under Password.
+    pub error: Option<String>,
+    pub busy: bool,
+}
+
+impl Default for SignInForm {
+    fn default() -> Self {
+        SignInForm { url: String::new(), email: String::new(), password: String::new(), name: String::new(), trust: false, check: Check::NotYet, checked: String::new(), error: None, busy: false }
+    }
+}
+
+/// The sheet over the window.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Dialog {
+    None,
+    /// Unlock the vault, or choose its Administrator Password (`creating`). `then` is a sign-in waiting to be saved.
+    Password { creating: bool, password: String, again: String, error: Option<String>, then: Option<SavedServer> },
+    SignIn(SignInForm),
+    Servers,
+    Settings,
+    About,
+    Help,
+    /// Restore App Data from this file, after asking.
+    Restore(PathBuf),
+    Message(String, String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Command {
+    ChooseSource,
+    ChooseDestination,
+    Start,
+    PauseResume,
+    Cancel,
+    RetryFailed,
+    SelectAll,
+    DeselectAll,
+    Find,
+    KeepOnTop,
+    SignIn,
+    SignOut(String),
+    UseServer(String),
+    Unlock,
+    Servers,
+    Settings,
+    BackUp,
+    Restore,
+    Help,
+    About,
+    Appear(Appearance),
+}
+
+/// Where a scan or transfer stands.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Phase {
+    /// Nothing chosen yet, or the route can't be read (the reason).
+    Idle(Option<String>),
+    Reading,
+    Ready,
+    Running,
+    /// The transfer ended; the problem that stopped it, if one did.
+    Finished(Option<String>),
+}
+
+/// The scan's or the transfer's shared pieces.
+pub struct Work {
+    pub job: Arc<Job>,
+    pub source: Option<Arc<dyn Source>>,
+    pub dest: Option<Arc<dyn Destination>>,
+    /// Done count when Start was pressed, and how many were to go.
+    pub started: (usize, usize),
+}
+
+/// A server signed in to, with its albums, or why not.
+type Connected = Result<(Server, Vec<Album>), String>;
+
+type ScanResult = Result<(Arc<dyn Source>, Arc<dyn Destination>), String>;
+
+enum SignInReply {
+    Checked(String, Result<String, String>),
+    LoggedIn(Result<SavedServer, String>),
+}
+
+pub struct AppState {
+    pub data: DataDir,
+    pub settings: Settings,
+    /// The open vault: its password and what it holds.
+    pub vault: Option<(String, Secrets)>,
+    pub server: Option<Server>,
+    pub server_state: ServerState,
+    pub albums: Vec<Album>,
+    /// Album names chosen when From is Immich; empty means all.
+    pub chosen_albums: Vec<String>,
+    pub dialog: Dialog,
+    pub filter: Filter,
+    pub find: String,
+    pub phase: Phase,
+    pub work: Option<Work>,
+    pub state: Option<Arc<Mutex<State>>>,
+    /// Set when the route changed: a new scan starts on the next frame.
+    pub rescan: bool,
+    focus_find: bool,
+    window_on_top: Option<bool>,
+    appearance_set: Option<Appearance>,
+    connect_rx: Option<Receiver<Connected>>,
+    scan_rx: Option<Receiver<ScanResult>>,
+    sign_in_rx: Option<Receiver<SignInReply>>,
+    runner: Option<std::thread::JoinHandle<()>>,
+    speed: VecDeque<(Instant, u64)>,
+}
+
+impl AppState {
+    pub fn new(ctx: &egui::Context, data: DataDir) -> Self {
+        theme::install(ctx);
+        AppState {
+            data,
+            settings: Settings::default(),
+            vault: None,
+            server: None,
+            server_state: ServerState::NoServer,
+            albums: Vec::new(),
+            chosen_albums: Vec::new(),
+            dialog: Dialog::None,
+            filter: Filter::All,
+            find: String::new(),
+            phase: Phase::Idle(None),
+            work: None,
+            state: None,
+            rescan: false,
+            focus_find: false,
+            window_on_top: None,
+            // eframe follows the system to begin with; only a different choice is sent.
+            appearance_set: Some(Appearance::System),
+            connect_rx: None,
+            scan_rx: None,
+            sign_in_rx: None,
+            runner: None,
+            speed: VecDeque::new(),
+        }
+    }
+
+    fn settings_file(&self) -> PathBuf {
+        self.data.root.join("settings.json")
+    }
+
+    /// Reads the settings and the state file, and asks for the Administrator Password when saved servers exist.
+    pub fn load(&mut self) {
+        if let Ok(bytes) = std::fs::read(self.settings_file()) {
+            if let Ok(s) = serde_json::from_slice(&bytes) {
+                self.settings = s;
+            }
+        }
+        match State::load(&self.data.state()) {
+            Ok(s) => self.state = Some(Arc::new(Mutex::new(s))),
+            Err(e) => self.phase = Phase::Idle(Some(e)),
+        }
+        if self.data.has_vault() {
+            self.server_state = ServerState::Locked;
+            self.dialog = Dialog::Password { creating: false, password: String::new(), again: String::new(), error: None, then: None };
+        }
+        self.rescan = true;
+    }
+
+    fn save_settings(&self) {
+        let _ = std::fs::create_dir_all(&self.data.root);
+        if let Ok(bytes) = serde_json::to_vec_pretty(&self.settings) {
+            let _ = std::fs::write(self.settings_file(), bytes);
+        }
+    }
+
+    fn running(&self) -> bool {
+        self.phase == Phase::Running
+    }
+
+    pub fn draw(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        if self.appearance_set != Some(self.settings.appearance) {
+            self.appearance_set = Some(self.settings.appearance);
+            ctx.set_theme(match self.settings.appearance {
+                Appearance::System => egui::ThemePreference::System,
+                Appearance::Light => egui::ThemePreference::Light,
+                Appearance::Dark => egui::ThemePreference::Dark,
+            });
+        }
+        if self.window_on_top != Some(self.settings.keep_on_top) {
+            // Sent once per change: a viewport command every frame would keep the window redrawing.
+            self.window_on_top = Some(self.settings.keep_on_top);
+            let level = if self.settings.keep_on_top { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal };
+            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
+            #[cfg(target_os = "macos")]
+            crate::float_over_full_screen(self.settings.keep_on_top);
+        }
+        self.poll();
+        if self.rescan && !self.running() {
+            self.rescan = false;
+            self.scan();
+        }
+
+        let mut command: Option<Command> = None;
+        if self.dialog == Dialog::None {
+            let typing = ctx.egui_wants_keyboard_input();
+            ctx.input_mut(|input| {
+                let mut keys = vec![(PAUSE, Command::PauseResume), (RETRY, Command::RetryFailed), (FIND, Command::Find), (KEEP_ON_TOP, Command::KeepOnTop), (SETTINGS, Command::Settings), (HELP, Command::Help), (OPEN, Command::ChooseSource), (OPEN_DEST, Command::ChooseDestination), (DESELECT_ALL, Command::DeselectAll)];
+                if !typing {
+                    keys.extend([(START, Command::Start), (CANCEL, Command::Cancel), (SELECT_ALL, Command::SelectAll)]);
+                }
+                for (shortcut, value) in keys {
+                    if input.consume_shortcut(&shortcut) {
+                        command = Some(value);
+                    }
+                }
+            });
+            // A folder dropped on the window becomes the source.
+            let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
+            if let Some(dir) = dropped.into_iter().find(|p| p.is_dir()) {
+                if !self.running() {
+                    self.settings.from = SourceKind::Folder;
+                    self.settings.from_folder = Some(dir);
+                    self.route_changed();
+                }
+            }
+        }
+
+        let palette = theme::of(ui);
+        let frame = |fill: Color32| egui::Frame::new().fill(fill);
+        egui::Panel::top("header").frame(frame(palette.bar).inner_margin(egui::Margin::symmetric(14, 10))).show(ui, |ui| self.header(ui, &mut command));
+        egui::Panel::bottom("footer").frame(frame(palette.bar).inner_margin(egui::Margin::symmetric(14, 10))).show(ui, |ui| self.footer(ui, &mut command));
+        egui::CentralPanel::default().frame(frame(palette.content).inner_margin(egui::Margin::symmetric(14, 10))).show(ui, |ui| {
+            self.route_row(ui, &mut command);
+            if let Some(notice) = self.notice() {
+                ui.add_space(4.0);
+                notice_line(ui, &notice);
+            }
+            ui.add_space(6.0);
+            self.summary(ui);
+            ui.add_space(6.0);
+            self.list_bar(ui, &mut command);
+            ui.add_space(6.0);
+            self.list(ui, &mut command);
+        });
+        self.dialogs(ui, &mut command);
+        if let Some(c) = command {
+            self.run(c);
+        }
+        if self.busy() {
+            ctx.request_repaint_after(Duration::from_millis(150));
+        }
+    }
+
+    /// True while anything runs on another thread.
+    fn busy(&self) -> bool {
+        self.connect_rx.is_some() || self.scan_rx.is_some() || self.sign_in_rx.is_some() || self.running() || self.phase == Phase::Reading
+    }
+
+    /// Picks up what the other threads finished.
+    fn poll(&mut self) {
+        if let Some(rx) = &self.connect_rx {
+            if let Ok(r) = rx.try_recv() {
+                self.connect_rx = None;
+                let name = self.vault.as_ref().and_then(|(_, s)| s.current.clone()).unwrap_or_default();
+                match r {
+                    Ok((server, albums)) => {
+                        self.server = Some(server);
+                        self.albums = albums;
+                        self.server_state = ServerState::SignedIn(name);
+                    }
+                    Err(e) => {
+                        self.server = None;
+                        self.server_state = ServerState::Lost(name, e);
+                    }
+                }
+                self.route_changed();
+            }
+        }
+        if let Some(rx) = &self.scan_rx {
+            if let Ok(r) = rx.try_recv() {
+                self.scan_rx = None;
+                match (r, self.work.as_mut()) {
+                    (Ok((source, dest)), Some(work)) => {
+                        work.source = Some(source);
+                        work.dest = Some(dest);
+                        self.phase = Phase::Ready;
+                    }
+                    (Err(e), _) => self.phase = Phase::Idle(Some(e)),
+                    _ => {}
+                }
+            }
+        }
+        if let Some(rx) = &self.sign_in_rx {
+            if let Ok(reply) = rx.try_recv() {
+                self.sign_in_rx = None;
+                self.signed_in(reply);
+            }
+        }
+        if self.running() && self.runner.as_ref().is_some_and(|r| r.is_finished()) {
+            self.runner = None;
+            let error = self.work.as_ref().and_then(|w| w.job.error.lock().unwrap().clone());
+            self.phase = Phase::Finished(error);
+        }
+        if let Some(work) = &self.work {
+            let bytes = work.job.bytes.load(Ordering::Relaxed);
+            let now = Instant::now();
+            if self.speed.back().is_none_or(|(t, _)| now.duration_since(*t) > Duration::from_millis(500)) {
+                self.speed.push_back((now, bytes));
+                while self.speed.len() > 20 {
+                    self.speed.pop_front();
+                }
+            }
+        }
+    }
+
+    /// The route as the core reads it, or why it can't be read yet.
+    fn places(&self) -> Result<(Place, Place), Option<String>> {
+        let from = match self.settings.from {
+            SourceKind::Folder => Place::Folder(self.settings.from_folder.clone().ok_or(None)?),
+            SourceKind::Immich => Place::Immich(self.chosen_albums.clone()),
+        };
+        let to = match self.settings.to {
+            DestKind::Folder => Place::Folder(self.settings.to_folder.clone().ok_or(None)?),
+            DestKind::Immich => Place::Immich(vec![]),
+        };
+        if (from.needs_server() || to.needs_server()) && self.server.is_none() {
+            return Err(Some(match &self.server_state {
+                ServerState::Connecting(_) => "Connecting to the server…".to_string(),
+                ServerState::Locked => "Unlock the saved servers to use Immich.".to_string(),
+                _ => "Sign in to an Immich server to use it.".to_string(),
+            }));
+        }
+        Ok((from, to))
+    }
+
+    fn route_changed(&mut self) {
+        self.save_settings();
+        self.rescan = true;
+    }
+
+    /// Reads the source and checks what the destination has, on another thread.
+    fn scan(&mut self) {
+        if let Some(w) = &self.work {
+            w.job.cancelled.store(true, Ordering::Relaxed);
+        }
+        self.work = None;
+        self.speed.clear();
+        let Some(state) = self.state.clone() else { return };
+        let (from, to) = match self.places() {
+            Ok(p) => p,
+            Err(why) => {
+                self.phase = Phase::Idle(why);
+                return;
+            }
+        };
+        if from.same_kind(&to) && !matches!(from, Place::Folder(_)) {
+            self.phase = Phase::Idle(Some("The source and the destination are the same place.".into()));
+            return;
+        }
+        let job = Job::new(Vec::new());
+        self.work = Some(Work { job: job.clone(), source: None, dest: None, started: (0, 0) });
+        self.phase = Phase::Reading;
+        let (tx, rx) = channel();
+        self.scan_rx = Some(rx);
+        let server = self.server.clone();
+        let scratch = self.data.scratch();
+        std::thread::spawn(move || {
+            let r = (|| -> ScanResult {
+                let source = route::source(&from, server.as_ref())?;
+                let dest = route::destination(&to, server.as_ref(), &scratch)?;
+                let items = transfer::plan(&*source)?;
+                *job.items.lock().unwrap() = items;
+                transfer::check(&job, &*source, &*dest, &state)?;
+                Ok((source, dest))
+            })();
+            let _ = tx.send(r);
+        });
+    }
+
+    fn summary_now(&self) -> Option<Summary> {
+        self.work.as_ref().map(|w| route::summarise(&w.job.items.lock().unwrap()))
+    }
+
+    pub fn run(&mut self, command: Command) {
+        match command {
+            Command::ChooseSource => {
+                if !self.running() {
+                    if let Some(dir) = rfd::FileDialog::new().set_title("Choose the folder to read").pick_folder() {
+                        self.settings.from = SourceKind::Folder;
+                        self.settings.from_folder = Some(dir);
+                        self.route_changed();
+                    }
+                }
+            }
+            Command::ChooseDestination => {
+                if !self.running() {
+                    if let Some(dir) = rfd::FileDialog::new().set_title("Choose the folder to save into").pick_folder() {
+                        self.settings.to = DestKind::Folder;
+                        self.settings.to_folder = Some(dir);
+                        self.route_changed();
+                    }
+                }
+            }
+            Command::Start => self.start(),
+            Command::PauseResume => {
+                if let (true, Some(w)) = (self.running(), &self.work) {
+                    let p = !w.job.paused.load(Ordering::Relaxed);
+                    w.job.paused.store(p, Ordering::Relaxed);
+                }
+            }
+            Command::Cancel => {
+                if let (true, Some(w)) = (self.running(), &self.work) {
+                    w.job.cancelled.store(true, Ordering::Relaxed);
+                    w.job.paused.store(false, Ordering::Relaxed);
+                }
+            }
+            Command::RetryFailed => {
+                if let Some(w) = &self.work {
+                    for i in w.job.items.lock().unwrap().iter_mut() {
+                        if matches!(i.status, Status::Failed(_)) {
+                            i.status = Status::Waiting;
+                            i.selected = true;
+                        }
+                    }
+                    if matches!(self.phase, Phase::Finished(_)) {
+                        self.phase = Phase::Ready;
+                    }
+                }
+            }
+            Command::SelectAll | Command::DeselectAll => {
+                if let Some(w) = &self.work {
+                    let on = command == Command::SelectAll;
+                    for i in w.job.items.lock().unwrap().iter_mut() {
+                        i.selected = on;
+                    }
+                }
+            }
+            Command::Find => self.focus_find = true,
+            Command::KeepOnTop => {
+                self.settings.keep_on_top = !self.settings.keep_on_top;
+                self.save_settings();
+            }
+            Command::SignIn => self.dialog = Dialog::SignIn(SignInForm::default()),
+            Command::SignOut(name) => self.sign_out(&name),
+            Command::UseServer(name) => {
+                if let Some((pw, secrets)) = &mut self.vault {
+                    secrets.current = Some(name);
+                    let _ = self.data.save(pw, secrets);
+                    self.connect_current();
+                }
+            }
+            Command::Unlock => self.dialog = Dialog::Password { creating: false, password: String::new(), again: String::new(), error: None, then: None },
+            Command::Servers => self.dialog = Dialog::Servers,
+            Command::Settings => self.dialog = Dialog::Settings,
+            Command::Help => self.dialog = Dialog::Help,
+            Command::About => self.dialog = Dialog::About,
+            Command::BackUp => {
+                if let Some(file) = rfd::FileDialog::new().set_title("Back Up App Data").set_file_name("Gallery Syncher backup.gsbackup").save_file() {
+                    self.dialog = match self.data.back_up(&file) {
+                        Ok(()) => Dialog::Message("Backed up".into(), format!("The app's data was saved to {}. The saved sign-ins in it stay sealed by your Administrator Password.", file.display())),
+                        Err(e) => Dialog::Message("Not backed up".into(), e),
+                    };
+                }
+            }
+            Command::Restore => {
+                if let Some(file) = rfd::FileDialog::new().set_title("Restore App Data").pick_file() {
+                    self.dialog = Dialog::Restore(file);
+                }
+            }
+            Command::Appear(a) => {
+                self.settings.appearance = a;
+                self.save_settings();
+            }
+        }
+    }
+
+    fn start(&mut self) {
+        let Some(state) = self.state.clone() else { return };
+        if !matches!(self.phase, Phase::Ready | Phase::Finished(_)) {
+            return;
+        }
+        let Some(w) = &mut self.work else { return };
+        let (Some(source), Some(dest)) = (w.source.clone(), w.dest.clone()) else { return };
+        let s = route::summarise(&w.job.items.lock().unwrap());
+        if s.to_transfer == 0 {
+            return;
+        }
+        w.started = (s.done, s.to_transfer);
+        w.job.cancelled.store(false, Ordering::Relaxed);
+        w.job.paused.store(false, Ordering::Relaxed);
+        *w.job.error.lock().unwrap() = None;
+        let (job, scratch) = (w.job.clone(), self.data.scratch().join("transfer"));
+        self.speed.clear();
+        self.phase = Phase::Running;
+        self.runner = Some(std::thread::spawn(move || transfer::run(job, source, dest, state, scratch)));
+    }
+
+    /// Connects to the current saved server and reads its albums, on another thread.
+    fn connect_current(&mut self) {
+        self.server = None;
+        self.albums.clear();
+        let Some(saved) = self.vault.as_ref().and_then(|(_, s)| s.current().cloned()) else {
+            self.server_state = ServerState::NoServer;
+            self.route_changed();
+            return;
+        };
+        self.server_state = ServerState::Connecting(saved.name.clone());
+        let (tx, rx) = channel();
+        self.connect_rx = Some(rx);
+        std::thread::spawn(move || {
+            let r = (|| {
+                let s = Server::connect(&saved.url, saved.trust_self_signed)?.with_token(&saved.token);
+                s.me().map_err(|_| "The sign-in has ended. Choose Sign In… to sign in again.".to_string())?;
+                let albums = s.albums()?;
+                Ok((s, albums))
+            })();
+            let _ = tx.send(r);
+        });
+        self.route_changed();
+    }
+
+    fn sign_out(&mut self, name: &str) {
+        let Some((pw, secrets)) = &mut self.vault else { return };
+        if let Some(saved) = secrets.servers.iter().find(|s| s.name == name).cloned() {
+            // Ends the token on the server when it answers; forgets it either way.
+            std::thread::spawn(move || {
+                if let Ok(mut s) = Server::connect(&saved.url, saved.trust_self_signed).map(|s| s.with_token(&saved.token)) {
+                    let _ = s.logout();
+                }
+            });
+        }
+        secrets.remove_server(name);
+        let _ = self.data.save(pw, secrets);
+        self.connect_current();
+    }
+
+    /// The Sign In sheet: check the address (filling the Name), then log in.
+    fn sign_in_check(&mut self, form: &mut SignInForm) {
+        if form.url.trim().is_empty() || self.sign_in_rx.is_some() {
+            return;
+        }
+        form.check = Check::Checking;
+        form.checked = form.url.trim().to_string();
+        let (tx, rx) = channel();
+        self.sign_in_rx = Some(rx);
+        let (url, trust) = (form.checked.clone(), form.trust);
+        std::thread::spawn(move || {
+            let r = Server::connect(&url, trust).map(|s| s.version.to_string());
+            let _ = tx.send(SignInReply::Checked(url, r));
+        });
+    }
+
+    fn sign_in_submit(&mut self, form: &mut SignInForm) {
+        if self.sign_in_rx.is_some() {
+            return;
+        }
+        form.busy = true;
+        form.error = None;
+        let (tx, rx) = channel();
+        self.sign_in_rx = Some(rx);
+        let f = form.clone();
+        std::thread::spawn(move || {
+            let r = (|| {
+                let mut s = Server::connect(&f.url, f.trust)?;
+                let token = s.login(f.email.trim(), &f.password).map_err(|e| if e.starts_with("Wrong") { format!("{e} Nothing was saved.") } else { e })?;
+                let name = if f.name.trim().is_empty() { host(&f.url) } else { f.name.trim().to_string() };
+                Ok(SavedServer { name, url: normalise_url(&f.url), email: f.email.trim().to_string(), token, trust_self_signed: f.trust })
+            })();
+            let _ = tx.send(SignInReply::LoggedIn(r));
+        });
+    }
+
+    fn signed_in(&mut self, reply: SignInReply) {
+        let Dialog::SignIn(form) = &mut self.dialog else { return };
+        match reply {
+            SignInReply::Checked(url, r) => {
+                if url != form.url.trim() {
+                    return;
+                }
+                form.check = match r {
+                    Ok(v) => {
+                        if form.name.trim().is_empty() {
+                            form.name = host(&url);
+                        }
+                        Check::Found(v)
+                    }
+                    Err(e) => Check::Failed(e),
+                };
+            }
+            SignInReply::LoggedIn(Err(e)) => {
+                form.busy = false;
+                if e.starts_with("The server's certificate") || e.starts_with("No Immich") || e.starts_with("Something answered") {
+                    form.check = Check::Failed(e);
+                } else {
+                    form.error = Some(e);
+                }
+            }
+            SignInReply::LoggedIn(Ok(saved)) => match &mut self.vault {
+                Some((pw, secrets)) => {
+                    secrets.save_server(saved);
+                    let saved = self.data.save(pw, secrets);
+                    self.dialog = match saved {
+                        Ok(()) => Dialog::None,
+                        Err(e) => Dialog::Message("Not saved".into(), e),
+                    };
+                    self.connect_current();
+                }
+                None => {
+                    let creating = !self.data.has_vault();
+                    self.dialog = Dialog::Password { creating, password: String::new(), again: String::new(), error: None, then: Some(saved) };
+                }
+            },
+        }
+    }
+
+    /// The Administrator Password sheet's OK: opens (or creates) the vault and saves a waiting sign-in.
+    fn password_entered(&mut self, creating: bool, password: String, again: String, then: Option<SavedServer>) {
+        let retry = |error: &str, then: Option<SavedServer>| Dialog::Password { creating, password: String::new(), again: String::new(), error: Some(error.to_string()), then };
+        if creating && password != again {
+            self.dialog = retry("The two passwords differ.", then);
+            return;
+        }
+        if password.is_empty() {
+            self.dialog = retry("The Administrator Password can't be empty.", then);
+            return;
+        }
+        match self.data.open(&password) {
+            Ok(mut secrets) => {
+                if let Some(s) = then {
+                    secrets.save_server(s);
+                    if let Err(e) = self.data.save(&password, &secrets) {
+                        self.dialog = Dialog::Message("Not saved".into(), e);
+                        return;
+                    }
+                }
+                self.vault = Some((password, secrets));
+                self.dialog = Dialog::None;
+                self.connect_current();
+            }
+            Err(e) => self.dialog = retry(&e, then),
+        }
+    }
+
+    /// The notice line for the route, when it has one.
+    fn notice(&self) -> Option<String> {
+        let w = self.work.as_ref()?;
+        let dest = w.dest.as_ref()?;
+        let assets: Vec<_> = w.job.items.lock().unwrap().iter().map(|i| i.asset.clone()).collect();
+        let drops = dest.drops(&assets);
+        if drops.is_empty() { None } else { Some(drops.join(" ")) }
+    }
+
+    // ---- The parts of the window ----
+
+    fn header(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
+        ui.horizontal(|ui| {
+            self.server_picker(ui, command);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                self.main_menu(ui, command);
+                if pin_button(ui, self.settings.keep_on_top, &keys(ui, &KEEP_ON_TOP)).clicked() {
+                    *command = Some(Command::KeepOnTop);
+                }
+            });
+        });
+    }
+
+    fn server_picker(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
+        let (name, state, filled) = match &self.server_state {
+            ServerState::Locked => ("Saved servers locked".to_string(), String::new(), false),
+            ServerState::NoServer => ("Not signed in".to_string(), String::new(), false),
+            ServerState::Connecting(n) => (n.clone(), "Connecting…".into(), false),
+            ServerState::SignedIn(n) => (n.clone(), "Signed in".into(), true),
+            ServerState::Lost(n, _) => (n.clone(), "Not signed in".into(), false),
+        };
+        let weak = ui.visuals().weak_text_color();
+        let strong = ui.visuals().strong_text_color();
+        let mut job = egui::text::LayoutJob::default();
+        let font = FontId::proportional(13.5);
+        job.append(&name, 18.0, egui::TextFormat { font_id: font.clone(), color: strong, ..Default::default() });
+        if !state.is_empty() {
+            job.append(&state, 10.0, egui::TextFormat::simple(font.clone(), weak));
+        }
+        job.append("      ", 0.0, egui::TextFormat::simple(font, weak));
+        let button = Button::new(job).right_text("   ").min_size(vec2(250.0, 30.0)).stroke(Stroke::new(1.0, theme::of(ui).separator)).fill(theme::of(ui).content);
+        let current = self.vault.as_ref().and_then(|(_, s)| s.current.clone());
+        let servers: Vec<String> = self.vault.as_ref().map(|(_, s)| s.servers.iter().map(|s| s.name.clone()).collect()).unwrap_or_default();
+        let locked = self.server_state == ServerState::Locked;
+        let running = self.running();
+        let (menu, _) = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
+            ui.set_min_width(230.0);
+            if locked {
+                item(ui, command, Command::Unlock, true, "Unlock Saved Servers…", "", "Type the Administrator Password to use the servers you saved.");
+                ui.separator();
+            }
+            for s in &servers {
+                let on = current.as_deref() == Some(s.as_str());
+                let b = Button::new(s.as_str()).selected(on);
+                if ui.add_enabled(!running, b).on_hover_text(format!("Use {s}.")).clicked() {
+                    *command = Some(Command::UseServer(s.clone()));
+                }
+            }
+            if !servers.is_empty() {
+                ui.separator();
+            }
+            item(ui, command, Command::SignIn, !running, "Sign In…", "", "Add an Immich server: its address, your email and password.");
+            if let Some(c) = &current {
+                item(ui, command, Command::SignOut(c.clone()), !running, "Sign Out", "", &format!("Sign out of {c} and forget it."));
+            }
+        });
+        let r = menu.rect;
+        let dot = pos2(r.left() + 18.0, r.center().y);
+        let colour = ui.visuals().strong_text_color();
+        if filled {
+            ui.painter().circle_filled(dot, 4.5, colour);
+        } else {
+            ui.painter().circle_stroke(dot, 4.5, Stroke::new(1.3, colour));
+        }
+        chevron(ui, pos2(r.right() - 18.0, r.center().y), weak);
+        let hover = match &self.server_state {
+            ServerState::Lost(_, why) => format!("Which Immich server to use, and whether you're signed in. {why}"),
+            _ => "Which Immich server to use, and whether you're signed in. Choose Sign In… to add one.".into(),
+        };
+        let label = format!("Server: {name} {state}");
+        menu.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.trim()));
+        menu.on_hover_text(hover);
+    }
+
+    /// The ☰ Main Menu: every command of the app.
+    fn main_menu(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
+        let key = keys;
+        let running = self.running();
+        let paused = self.work.as_ref().is_some_and(|w| w.job.paused.load(Ordering::Relaxed));
+        let can_start = self.can_start();
+        let failed = self.summary_now().is_some_and(|s| s.failed > 0);
+        let has_list = self.work.is_some();
+        let (menu, _) = egui::containers::menu::MenuButton::from_button(Button::new("     ").min_size(vec2(34.0, 30.0))).ui(ui, |ui| {
+            ui.set_min_width(240.0);
+            item(ui, command, Command::Servers, true, "Servers…", "", "Your saved Immich servers: use one, sign in to another, or sign out.");
+            item(ui, command, Command::Settings, true, "Settings…", &key(ui, &SETTINGS), "Light or dark, and where the app keeps its data.");
+            ui.separator();
+            ui.menu_button("Transfer", |ui| {
+                item(ui, command, Command::Start, can_start, "Start", &key(ui, &START), "Transfer the ticked files.");
+                let (word, hover) = if paused { ("Resume", "Carry on.") } else { ("Pause", "Let the files in progress finish, then wait.") };
+                item(ui, command, Command::PauseResume, running, word, &key(ui, &PAUSE), hover);
+                item(ui, command, Command::Cancel, running, "Cancel", &key(ui, &CANCEL), "Stop after the files in progress; nothing half-made is left on the server.");
+                ui.separator();
+                item(ui, command, Command::RetryFailed, failed && !running, "Retry Failed", &key(ui, &RETRY), "Put every failed file back in the queue.");
+            });
+            ui.menu_button("Edit", |ui| {
+                item(ui, command, Command::Find, true, "Find", &key(ui, &FIND), "Show only files whose name contains this text.");
+                item(ui, command, Command::SelectAll, has_list && !running, "Select All", &key(ui, &SELECT_ALL), "Tick every file in the list.");
+                item(ui, command, Command::DeselectAll, has_list && !running, "Deselect All", &key(ui, &DESELECT_ALL), "Untick every file; unticked files are not transferred.");
+            });
+            ui.menu_button("View", |ui| {
+                let b = Button::new("Keep on Top").selected(self.settings.keep_on_top).shortcut_text(key(ui, &KEEP_ON_TOP));
+                if ui.add(b).on_hover_text("Keep this window above other windows.").clicked() {
+                    *command = Some(Command::KeepOnTop);
+                }
+            });
+            ui.separator();
+            item(ui, command, Command::BackUp, true, "Back Up App Data…", "", "Save the saved servers (still sealed) and the record of past transfers to one file.");
+            item(ui, command, Command::Restore, !running, "Restore App Data…", "", "Put back the app's data from a backup file, after asking.");
+            ui.separator();
+            item(ui, command, Command::Help, true, &format!("{APP_NAME} Help"), &key(ui, &HELP), "How to move photos and videos with this app.");
+            item(ui, command, Command::About, true, &format!("About {APP_NAME}"), "", "Version and author.");
+        });
+        let bars = menu.rect.center();
+        let stroke = Stroke::new(1.5, ui.visuals().widgets.inactive.fg_stroke.color);
+        for dy in [-4.5, 0.0, 4.5] {
+            ui.painter().hline(bars.x - 7.0..=bars.x + 7.0, bars.y + dy, stroke);
+        }
+        menu.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Main Menu"));
+        menu.on_hover_text("Main menu: servers, settings, transfer commands, back up and restore.");
+    }
+
+    fn route_row(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
+        let running = self.running();
+        let key = keys;
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), 30.0), Layout::left_to_right(Align::Center), |ui| {
+            ui.spacing_mut().interact_size.y = 30.0;
+            ui.add_space(0.0);
+            ui.label(RichText::new("From").color(ui.visuals().weak_text_color()));
+            let mut from = self.settings.from;
+            ui.add_enabled_ui(!running, |ui| {
+                theme::field_look(ui);
+                let r = egui::ComboBox::from_id_salt("from").width(130.0).icon(combo_chevron).selected_text(from.label()).show_ui(ui, |ui| {
+                    for k in SourceKind::ALL {
+                        ui.selectable_value(&mut from, k, k.label());
+                    }
+                });
+                r.response.on_hover_text("Where the photos and videos come from.");
+            });
+            if from != self.settings.from {
+                self.settings.from = from;
+                self.route_changed();
+            }
+            match self.settings.from {
+                SourceKind::Folder => {
+                    path_field(ui, self.settings.from_folder.as_ref(), "No folder chosen", 170.0);
+                    let b = ui.add_enabled(!running, Button::new("Choose…"));
+                    if b.on_hover_text(format!("Choose the folder to read. You can also drop a folder on the window. ({})", key(ui, &OPEN))).clicked() {
+                        *command = Some(Command::ChooseSource);
+                    }
+                }
+                SourceKind::Immich => self.album_picker(ui, running),
+            }
+            ui.add_space(4.0);
+            let arrow = ui.allocate_exact_size(vec2(26.0, 20.0), Sense::hover()).0;
+            let c = arrow.center();
+            let colour = ui.visuals().text_color();
+            ui.painter().line_segment([c - vec2(11.0, 0.0), c + vec2(11.0, 0.0)], Stroke::new(1.3, colour));
+            ui.painter().line_segment([c + vec2(11.0, 0.0), c + vec2(6.0, -4.5)], Stroke::new(1.3, colour));
+            ui.painter().line_segment([c + vec2(11.0, 0.0), c + vec2(6.0, 4.5)], Stroke::new(1.3, colour));
+            ui.add_space(4.0);
+            ui.label(RichText::new("To").color(ui.visuals().weak_text_color()));
+            let mut to = self.settings.to;
+            ui.add_enabled_ui(!running, |ui| {
+                theme::field_look(ui);
+                let r = egui::ComboBox::from_id_salt("to").width(130.0).icon(combo_chevron).selected_text(to.label()).show_ui(ui, |ui| {
+                    for k in DestKind::ALL {
+                        ui.selectable_value(&mut to, k, k.label());
+                    }
+                });
+                r.response.on_hover_text("Where they go. For Immich, the server chosen at the top.");
+            });
+            if to != self.settings.to {
+                self.settings.to = to;
+                self.route_changed();
+            }
+            if self.settings.to == DestKind::Folder {
+                path_field(ui, self.settings.to_folder.as_ref(), "No folder chosen", 150.0);
+                let b = ui.add_enabled(!running, Button::new("Choose…"));
+                if b.on_hover_text(format!("Choose the folder to save into. ({})", key(ui, &OPEN_DEST))).clicked() {
+                    *command = Some(Command::ChooseDestination);
+                }
+            }
+        });
+    }
+
+    fn album_picker(&mut self, ui: &mut egui::Ui, running: bool) {
+        let text = match self.chosen_albums.as_slice() {
+            [] => "All albums".to_string(),
+            [one] => one.clone(),
+            many => format!("{} albums", many.len()),
+        };
+        let mut changed = false;
+        ui.add_enabled_ui(!running && self.server.is_some(), |ui| {
+            theme::field_look(ui);
+            let r = egui::ComboBox::from_id_salt("albums").width(220.0).icon(combo_chevron).selected_text(text).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show_ui(ui, |ui| {
+                let mut all = self.chosen_albums.is_empty();
+                if ui.checkbox(&mut all, "All albums").on_hover_text("Copy everything on the server.").changed() && all {
+                    self.chosen_albums.clear();
+                    changed = true;
+                }
+                ui.separator();
+                for a in &self.albums {
+                    let mut on = self.chosen_albums.contains(&a.name);
+                    if ui.checkbox(&mut on, &a.name).on_hover_text(format!("{} photos and videos", a.count)).changed() {
+                        if on {
+                            self.chosen_albums.push(a.name.clone());
+                        } else {
+                            self.chosen_albums.retain(|n| n != &a.name);
+                        }
+                        changed = true;
+                    }
+                }
+            });
+            r.response.on_hover_text("Which albums to copy: all of them, or the ones you tick.");
+        });
+        if changed {
+            self.route_changed();
+        }
+    }
+
+    fn summary(&self, ui: &mut egui::Ui) {
+        let s = self.summary_now();
+        let figures: [(&str, Option<String>, &str); 5] = [
+            ("Photos", s.as_ref().map(|s| count(s.photos)), "Photos found at the source."),
+            ("Videos", s.as_ref().map(|s| count(s.videos)), "Videos found at the source."),
+            ("Total size", s.as_ref().map(|s| size(s.bytes)), "The size of everything found at the source."),
+            ("Already there", s.as_ref().filter(|_| self.phase != Phase::Reading).map(|s| count(s.already_there)), "Files the destination already has; they are skipped."),
+            ("To transfer", s.as_ref().filter(|_| self.phase != Phase::Reading).map(|s| count(s.to_transfer)), "Ticked files the destination doesn't have yet."),
+        ];
+        let gap = 10.0;
+        let width = ((ui.available_width() - gap * 4.0) / 5.0).floor();
+        let palette = theme::of(ui);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for (label, value, hover) in figures {
+                let (rect, response) = ui.allocate_exact_size(vec2(width, 54.0), Sense::hover());
+                ui.painter().rect(rect, 6.0, palette.card, Stroke::new(1.0, palette.separator), egui::StrokeKind::Inside);
+                ui.painter().text(rect.left_top() + vec2(12.0, 9.0), Align2::LEFT_TOP, label, FontId::proportional(12.0), palette.secondary);
+                let v = value.clone().unwrap_or_else(|| "—".into());
+                ui.painter().text(rect.left_top() + vec2(12.0, 26.0), Align2::LEFT_TOP, &v, FontId::proportional(19.0), ui.visuals().strong_text_color());
+                let text = format!("{label}: {v}");
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
+                response.on_hover_text(hover);
+            }
+        });
+    }
+
+    fn list_bar(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
+        let counts = self.work.as_ref().map(|w| w.job.counts()).unwrap_or([0; 5]);
+        let total: usize = counts.iter().sum();
+        let running = self.running();
+        let failed = counts[4] > 0;
+        let has = total > 0;
+        let palette = theme::of(ui);
+        let key = keys;
+        ui.horizontal(|ui| {
+            // The state filter: segments sized to their labels, the chosen one raised.
+            let frame = egui::Frame::new().fill(palette.card).stroke(Stroke::new(1.0, palette.separator)).corner_radius(7.0).inner_margin(2.0);
+            frame.show(ui, |ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                for (i, f) in Filter::ALL.into_iter().enumerate() {
+                    let n = if i == 0 { total } else { counts[i - 1] };
+                    let text = format!("{} {}", f.label(), count(n));
+                    let on = self.filter == f;
+                    let galley = ui.painter().layout_no_wrap(text.clone(), FontId::proportional(13.0), ui.visuals().text_color());
+                    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 22.0, 24.0), Sense::click());
+                    if on {
+                        ui.painter().rect(rect, 5.0, palette.content, Stroke::new(1.0, palette.separator), egui::StrokeKind::Inside);
+                    } else if response.hovered() {
+                        ui.painter().rect_filled(rect, 5.0, palette.capsule);
+                    }
+                    let font = if on { FontId::new(13.0, egui::FontFamily::Proportional) } else { FontId::proportional(13.0) };
+                    let colour = if on { ui.visuals().strong_text_color() } else { ui.visuals().text_color() };
+                    ui.painter().text(rect.center(), Align2::CENTER_CENTER, &text, font, colour);
+                    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &text));
+                    if response.on_hover_text("Show only files in this state.").clicked() {
+                        self.filter = f;
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            let find = ui.add(egui::TextEdit::singleline(&mut self.find).hint_text("Find").desired_width(150.0).margin(egui::Margin { left: 26, right: 6, top: 4, bottom: 4 }));
+            // The magnifier, drawn so it needs no font.
+            let m = pos2(find.rect.left() + 13.0, find.rect.center().y - 1.0);
+            let s = Stroke::new(1.4, palette.secondary);
+            ui.painter().circle_stroke(m, 4.5, s);
+            ui.painter().line_segment([m + vec2(3.3, 3.3), m + vec2(7.0, 7.0)], s);
+            find.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SearchInput, true, "Find"));
+            if std::mem::take(&mut self.focus_find) {
+                find.request_focus();
+            }
+            find.on_hover_text(format!("Show only files whose name contains this text. ({})", key(ui, &FIND)));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.add_enabled(failed && !running, Button::new("Retry Failed")).on_hover_text(format!("Put every failed file back in the queue. ({})", key(ui, &RETRY))).on_disabled_hover_text("Put every failed file back in the queue.").clicked() {
+                    *command = Some(Command::RetryFailed);
+                }
+                if ui.add_enabled(has && !running, Button::new("Deselect All")).on_hover_text(format!("Untick every file; unticked files are not transferred. ({})", key(ui, &DESELECT_ALL))).clicked() {
+                    *command = Some(Command::DeselectAll);
+                }
+                if ui.add_enabled(has && !running, Button::new("Select All")).on_hover_text(format!("Tick every file in the list. ({})", key(ui, &SELECT_ALL))).clicked() {
+                    *command = Some(Command::SelectAll);
+                }
+            });
+        });
+    }
+
+    fn list(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
+        let palette = theme::of(ui);
+        let outer = ui.available_rect_before_wrap();
+        ui.painter().rect(outer, 6.0, palette.content, Stroke::new(1.0, palette.separator), egui::StrokeKind::Inside);
+        let state_width = (outer.width() * 0.33).clamp(240.0, 420.0);
+        let size_width = 90.0;
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(outer.shrink(1.0)));
+        let ui = &mut child;
+        // Heading.
+        let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
+        let weak = palette.secondary;
+        let font = FontId::proportional(12.5);
+        let name_x = head.left() + 62.0;
+        let state_x = head.right() - state_width;
+        let size_right = state_x - 24.0;
+        ui.painter().text(pos2(name_x, head.center().y), Align2::LEFT_CENTER, "Name", font.clone(), weak);
+        ui.painter().text(pos2(size_right, head.center().y), Align2::RIGHT_CENTER, "Size", font.clone(), weak);
+        ui.painter().text(pos2(state_x, head.center().y), Align2::LEFT_CENTER, "State", font, weak);
+        ui.painter().hline(head.x_range(), head.bottom(), Stroke::new(1.0, palette.separator));
+        let _ = size_width;
+
+        let Some(work) = &self.work else {
+            self.empty(ui, command, None);
+            return;
+        };
+        let job = work.job.clone();
+        let find = self.find.to_lowercase();
+        let rows: Vec<usize> = {
+            let items = job.items.lock().unwrap();
+            items
+                .iter()
+                .enumerate()
+                .filter(|(_, i)| self.filter.keeps(&i.status) && (find.is_empty() || i.asset.relative.to_lowercase().contains(&find)))
+                .map(|(n, _)| n)
+                .collect()
+        };
+        if rows.is_empty() {
+            let why = match &self.phase {
+                Phase::Reading => Some("Reading the source…".to_string()),
+                _ if job.items.lock().unwrap().is_empty() => Some("No photos or videos were found here.".to_string()),
+                _ => Some("No files match.".to_string()),
+            };
+            self.empty(ui, command, why);
+            return;
+        }
+        let running = self.running();
+        let row_h = 30.0;
+        egui::ScrollArea::vertical().auto_shrink(false).show_rows(ui, row_h, rows.len(), |ui, range| {
+            for &n in &rows[range] {
+                let item = job.items.lock().unwrap()[n].clone();
+                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::hover());
+                if response.hovered() {
+                    ui.painter().rect_filled(rect, 0.0, palette.hover);
+                }
+                ui.painter().hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, palette.separator));
+                let cy = rect.center().y;
+                // Tick box.
+                let box_rect = egui::Rect::from_center_size(pos2(rect.left() + 22.0, cy), vec2(18.0, 18.0));
+                let tick = ui.interact(box_rect, ui.scope_id().with(("tick", n)), Sense::click());
+                tick_box(ui, box_rect, item.selected, !running);
+                tick.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, !running, item.selected, format!("Transfer {}", item.asset.relative)));
+                if tick.on_hover_text("Transfer this file.").clicked() && !running {
+                    let mut items = job.items.lock().unwrap();
+                    items[n].selected = !items[n].selected;
+                }
+                state_icon(ui, pos2(rect.left() + 46.0, cy), &item.status);
+                let text = ui.visuals().text_color();
+                let name_font = FontId::proportional(13.5);
+                let max_name = (size_right - 70.0 - name_x).max(40.0);
+                let name = ui.painter().layout(item.asset.relative.clone(), name_font.clone(), text, max_name);
+                let name_galley = elide(ui, &item.asset.relative, name_font, text, max_name, name);
+                ui.painter().galley(pos2(name_x, cy - name_galley.size().y / 2.0), name_galley, text);
+                ui.painter().text(pos2(size_right, cy), Align2::RIGHT_CENTER, size(item.asset.size), FontId::proportional(13.5), palette.secondary);
+                match &item.status {
+                    Status::Active(what, f) if what != "Hashing" && *f > 0.0 => {
+                        let bar = egui::Rect::from_min_size(pos2(state_x, cy - 3.0), vec2((state_width - 80.0).max(60.0), 6.0));
+                        ui.painter().rect_filled(bar, 3.0, palette.capsule);
+                        let mut done = bar;
+                        done.set_width(bar.width() * f.clamp(0.0, 1.0));
+                        ui.painter().rect_filled(done, 3.0, palette.secondary);
+                        ui.painter().text(pos2(bar.right() + 40.0, cy), Align2::RIGHT_CENTER, format!("{} %", (f * 100.0).round() as u32), FontId::proportional(13.0), text);
+                    }
+                    s => {
+                        let (words, colour) = state_words(s, text, palette.secondary);
+                        let g = ui.painter().layout(words.clone(), FontId::proportional(13.5), colour, state_width - 16.0);
+                        let g = elide(ui, &words, FontId::proportional(13.5), colour, state_width - 16.0, g);
+                        ui.painter().galley(pos2(state_x, cy - g.size().y / 2.0), g, colour);
+                    }
+                }
+                let label = format!("{}, {}, {}", item.asset.relative, size(item.asset.size), state_words(&item.status, text, text).0);
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
+                response.on_hover_ui(|ui| {
+                    let mut head = match &item.asset.origin {
+                        gs_core::asset::Origin::File(p) => p.display().to_string(),
+                        _ => item.asset.relative.clone(),
+                    };
+                    if let Some(t) = item.asset.taken {
+                        head.push_str(&format!(" · taken {}", t.format("%-d %b %Y")));
+                    }
+                    ui.label(RichText::new(head).strong());
+                    ui.label(format!("{}{}", size(item.asset.size), if item.asset.albums.is_empty() { String::new() } else { format!(" · albums: {}", item.asset.albums.join(", ")) }));
+                    if let Status::Failed(why) = &item.status {
+                        ui.label(why);
+                    }
+                });
+            }
+        });
+    }
+
+    /// The empty list: "Choose a source, or drop a folder here", or why there is nothing to show.
+    fn empty(&self, ui: &mut egui::Ui, command: &mut Option<Command>, why: Option<String>) {
+        let area = ui.available_rect_before_wrap();
+        let palette = theme::of(ui);
+        let box_rect = egui::Rect::from_center_size(area.center(), vec2(380.0, 128.0).min(area.size() - vec2(20.0, 20.0)));
+        let reason = why.or_else(|| match &self.phase {
+            Phase::Idle(Some(e)) => Some(e.clone()),
+            _ => None,
+        });
+        let corners = [box_rect.left_top(), box_rect.right_top(), box_rect.right_bottom(), box_rect.left_bottom(), box_rect.left_top()];
+        ui.painter().extend(egui::Shape::dashed_line(&corners, Stroke::new(1.2, palette.secondary), 6.0, 5.0));
+        let c = box_rect.center();
+        let stroke = Stroke::new(1.5, palette.secondary);
+        ui.painter().line_segment([c + vec2(0.0, -48.0), c + vec2(0.0, -26.0)], stroke);
+        ui.painter().line_segment([c + vec2(0.0, -26.0), c + vec2(-7.0, -33.0)], stroke);
+        ui.painter().line_segment([c + vec2(0.0, -26.0), c + vec2(7.0, -33.0)], stroke);
+        ui.painter().line_segment([c + vec2(-12.0, -22.0), c + vec2(12.0, -22.0)], stroke);
+        let text = reason.unwrap_or_else(|| "Choose a source, or drop a folder here".into());
+        let g = ui.painter().layout(text.clone(), FontId::proportional(14.0), palette.secondary, box_rect.width() - 30.0);
+        let at = egui::Rect::from_min_size(pos2(c.x - g.size().x / 2.0, c.y - 4.0), g.size());
+        ui.painter().galley(at.min, g, palette.secondary);
+        let r = ui.interact(at, ui.scope_id().with("empty"), Sense::hover());
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
+        if self.settings.from == SourceKind::Folder && !self.running() {
+            let b = ui.put(egui::Rect::from_center_size(c + vec2(0.0, 38.0), vec2(90.0, 26.0)), Button::new("Choose…"));
+            if b.on_hover_text("Choose the folder to read. You can also drop a folder on the window.").clicked() {
+                *command = Some(Command::ChooseSource);
+            }
+        }
+    }
+
+    fn can_start(&self) -> bool {
+        matches!(self.phase, Phase::Ready | Phase::Finished(_)) && self.summary_now().is_some_and(|s| s.to_transfer > 0)
+    }
+
+    /// Bytes a second over the last few seconds.
+    fn speed(&self) -> Option<f64> {
+        let (a, b) = (self.speed.front()?, self.speed.back()?);
+        let secs = b.0.duration_since(a.0).as_secs_f64();
+        (secs >= 1.0 && b.1 > a.1).then(|| (b.1 - a.1) as f64 / secs)
+    }
+
+    fn footer(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
+        let palette = theme::of(ui);
+        let summary = self.summary_now();
+        let paused = self.work.as_ref().is_some_and(|w| w.job.paused.load(Ordering::Relaxed));
+        let (done_now, to_go) = match (&self.work, &summary) {
+            (Some(w), Some(s)) if matches!(self.phase, Phase::Running | Phase::Finished(_)) => (s.done.saturating_sub(w.started.0), w.started.1),
+            _ => (0, summary.as_ref().map(|s| s.to_transfer).unwrap_or(0)),
+        };
+        let fraction = if to_go == 0 { 0.0 } else { done_now as f32 / to_go as f32 };
+        let mut error = false;
+        let words = match &self.phase {
+            Phase::Idle(None) => "Nothing to transfer yet".to_string(),
+            // A hint (sign in, choose a folder), or the state file that can't be read.
+            Phase::Idle(Some(e)) => {
+                error = self.state.is_none();
+                e.clone()
+            }
+            Phase::Reading => {
+                let c = self.work.as_ref().map(|w| w.job.counts()).unwrap_or([0; 5]);
+                let n: usize = c.iter().sum();
+                if c[1] > 0 { format!("Checking {} files…", count(n)) } else { "Reading the source…".to_string() }
+            }
+            Phase::Ready if to_go == 0 => "Nothing to transfer: the destination has everything".to_string(),
+            Phase::Ready => format!("Ready · {} to transfer", count(to_go)),
+            Phase::Running if paused => format!("Paused · {} of {}", count(done_now), count(to_go)),
+            Phase::Running => format!("{} of {}", count(done_now), count(to_go)),
+            Phase::Finished(Some(e)) => {
+                error = true;
+                format!("Stopped: {e}")
+            }
+            Phase::Finished(None) => {
+                let f = summary.as_ref().map(|s| s.failed).unwrap_or(0);
+                if f > 0 { format!("Finished · {} of {} done, {} failed", count(done_now), count(to_go), count(f)) } else { format!("Finished · {} of {} done", count(done_now), count(to_go)) }
+            }
+        };
+        let speed_text = match (self.running(), self.speed()) {
+            (true, Some(bps)) if !paused => {
+                let left = self.work.as_ref().map(|w| w.job.items.lock().unwrap().iter().filter(|i| i.selected && matches!(i.status, Status::Waiting | Status::Active(..))).map(|i| i.asset.size).sum::<u64>()).unwrap_or(0);
+                format!("{}/s · {}", size(bps as u64), time_left(left as f64 / bps))
+            }
+            _ => String::new(),
+        };
+        ui.horizontal(|ui| {
+            let left_width = (ui.available_width() * 0.55).max(300.0);
+            ui.vertical(|ui| {
+                ui.set_width(left_width);
+                let (bar, _) = ui.allocate_exact_size(vec2(left_width, 6.0), Sense::hover());
+                ui.painter().rect_filled(bar, 3.0, palette.capsule);
+                let mut part = bar;
+                part.set_width(bar.width() * fraction.clamp(0.0, 1.0));
+                ui.painter().rect_filled(part, 3.0, palette.secondary);
+                ui.add_space(2.0);
+                ui.horizontal(|ui| {
+                    let colour = if error { palette.danger } else { ui.visuals().strong_text_color() };
+                    ui.add(egui::Label::new(RichText::new(&words).color(colour)).truncate()).on_hover_text(&words);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(RichText::new(&speed_text).color(palette.secondary));
+                    });
+                });
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let key = keys;
+                let can_start = self.can_start() && self.dialog == Dialog::None;
+                let start = if can_start {
+                    Button::new(RichText::new("Start").color(palette.content).strong()).fill(ui.visuals().strong_text_color())
+                } else {
+                    Button::new("Start")
+                };
+                if ui.add_enabled(can_start, start.min_size(vec2(84.0, 28.0))).on_hover_text(format!("Transfer the ticked files. ({})", key(ui, &START))).on_disabled_hover_text("Transfer the ticked files.").clicked() {
+                    *command = Some(Command::Start);
+                }
+                let running = self.running();
+                let (word, hover) = if paused { ("Resume", "Carry on.") } else { ("Pause", "Let the files in progress finish, then wait.") };
+                if ui.add_enabled(running, Button::new(word).min_size(vec2(84.0, 28.0))).on_hover_text(format!("{hover} ({})", key(ui, &PAUSE))).on_disabled_hover_text(hover).clicked() {
+                    *command = Some(Command::PauseResume);
+                }
+                let hover = "Stop after the files in progress; nothing half-made is left on the server.";
+                if ui.add_enabled(running, Button::new("Cancel").min_size(vec2(84.0, 28.0))).on_hover_text(format!("{hover} ({})", key(ui, &CANCEL))).on_disabled_hover_text(hover).clicked() {
+                    *command = Some(Command::Cancel);
+                }
+            });
+        });
+    }
+
+    // ---- Sheets ----
+
+    fn dialogs(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
+        let dialog = std::mem::replace(&mut self.dialog, Dialog::None);
+        let mut next = dialog.clone();
+        match dialog {
+            Dialog::None => {}
+            Dialog::Password { creating, mut password, mut again, error, then } => {
+                let mut ok = false;
+                let mut cancel = false;
+                let closed = modal(ui, "password", 380.0, |ui| {
+                    ui.heading(if creating { "Choose an Administrator Password" } else { "Unlock Saved Servers" });
+                    ui.add_space(6.0);
+                    ui.label(if creating {
+                        "Saved sign-ins are sealed with this password in the app's own vault, never in the Keychain. You'll type it when the app starts."
+                    } else {
+                        "Type the Administrator Password that seals your saved Immich sign-ins."
+                    });
+                    ui.add_space(10.0);
+                    ui.label("Administrator Password");
+                    let p = ui.add(egui::TextEdit::singleline(&mut password).password(true).desired_width(f32::INFINITY));
+                    p.widget_info(|| egui::WidgetInfo::labeled(egui::Role::PasswordInput, true, "Administrator Password"));
+                    if !p.has_focus() && password.is_empty() && again.is_empty() {
+                        p.request_focus();
+                    }
+                    let mut enter = p.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                    if creating {
+                        ui.add_space(6.0);
+                        ui.label("Type it again");
+                        let a = ui.add(egui::TextEdit::singleline(&mut again).password(true).desired_width(f32::INFINITY));
+                        a.widget_info(|| egui::WidgetInfo::labeled(egui::Role::PasswordInput, true, "Type it again"));
+                        enter = a.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                    }
+                    if let Some(e) = &error {
+                        ui.add_space(4.0);
+                        problem(ui, e);
+                    }
+                    ui.add_space(14.0);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if default_button(ui, if creating { "Save" } else { "Unlock" }, true).on_hover_text(if creating { "Seal the saved sign-ins with this password." } else { "Open the saved servers." }).clicked() || enter {
+                            ok = true;
+                        }
+                        let hover = if then.is_some() { "Close without saving the sign-in." } else { "Carry on without the saved servers." };
+                        if ui.add(Button::new("Cancel").min_size(vec2(84.0, 28.0))).on_hover_text(hover).clicked() {
+                            cancel = true;
+                        }
+                    });
+                });
+                next = Dialog::Password { creating, password: password.clone(), again: again.clone(), error, then: then.clone() };
+                if cancel || closed {
+                    next = Dialog::None;
+                } else if ok {
+                    self.dialog = Dialog::None;
+                    self.password_entered(creating, password, again, then);
+                    return;
+                }
+            }
+            Dialog::SignIn(mut form) => {
+                let mut submit = false;
+                let mut check = false;
+                let mut cancel = false;
+                let closed = modal(ui, "sign-in", 400.0, |ui| {
+                    ui.heading("Sign In to Immich");
+                    ui.add_space(10.0);
+                    ui.label("Server URL");
+                    let url = ui.add(egui::TextEdit::singleline(&mut form.url).hint_text("https://photos.example.net").desired_width(f32::INFINITY));
+                    url.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Server URL"));
+                    if url.lost_focus() && form.url.trim() != form.checked {
+                        check = true;
+                    }
+                    if url.changed() && form.check != Check::Checking {
+                        form.check = Check::NotYet;
+                    }
+                    match &form.check {
+                        Check::NotYet => {}
+                        Check::Checking => {
+                            ui.label(RichText::new("Checking the server…").color(theme::of(ui).secondary));
+                        }
+                        Check::Found(v) => {
+                            fine(ui, &format!("Server found: Immich {v}"));
+                        }
+                        Check::Failed(e) => problem(ui, e),
+                    }
+                    ui.add_space(6.0);
+                    ui.label("Email");
+                    let email = ui.add(egui::TextEdit::singleline(&mut form.email).hint_text("name@example.net").desired_width(f32::INFINITY));
+                    email.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Email"));
+                    ui.add_space(6.0);
+                    ui.label("Password");
+                    let pw = ui.add(egui::TextEdit::singleline(&mut form.password).password(true).desired_width(f32::INFINITY));
+                    pw.widget_info(|| egui::WidgetInfo::labeled(egui::Role::PasswordInput, true, "Password"));
+                    if pw.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                        submit = true;
+                    }
+                    if let Some(e) = &form.error {
+                        problem(ui, e);
+                    }
+                    ui.add_space(6.0);
+                    ui.label("Name");
+                    let name = ui.add(egui::TextEdit::singleline(&mut form.name).hint_text("Filled from the server's address").desired_width(f32::INFINITY));
+                    name.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Name"));
+                    name.on_hover_text("The name the server is listed under in the app.");
+                    ui.add_space(8.0);
+                    let trust = ui.checkbox(&mut form.trust, "Trust this server's self-signed certificate");
+                    if trust.changed() {
+                        check = true;
+                    }
+                    trust.on_hover_text("Accept this server's own certificate. Only do this for a server you run yourself.");
+                    if form.trust {
+                        ui.label(RichText::new("Anyone between you and this server could read what is sent. Use it only on your own network.").color(theme::of(ui).secondary).small());
+                    }
+                    ui.add_space(14.0);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let ready = !form.busy && !form.url.trim().is_empty() && !form.email.trim().is_empty() && !form.password.is_empty();
+                        let label = if form.busy { "Signing In…" } else { "Sign In" };
+                        if default_button(ui, label, ready).on_hover_text("Check the password and save this server.").on_disabled_hover_text("Fill in the address, email and password first.").clicked() {
+                            submit = true;
+                        }
+                        if ui.add(Button::new("Cancel").min_size(vec2(84.0, 28.0))).on_hover_text("Close without saving.").clicked() {
+                            cancel = true;
+                        }
+                    });
+                });
+                if cancel || closed {
+                    next = Dialog::None;
+                } else {
+                    if submit && !form.busy && !form.url.trim().is_empty() && !form.email.trim().is_empty() && !form.password.is_empty() {
+                        self.sign_in_submit(&mut form);
+                    } else if check {
+                        self.sign_in_check(&mut form);
+                    }
+                    next = Dialog::SignIn(form);
+                }
+            }
+            Dialog::Servers => {
+                let servers: Vec<SavedServer> = self.vault.as_ref().map(|(_, s)| s.servers.clone()).unwrap_or_default();
+                let current = self.vault.as_ref().and_then(|(_, s)| s.current.clone());
+                let locked = self.server_state == ServerState::Locked;
+                let running = self.running();
+                let closed = modal(ui, "servers", 460.0, |ui| {
+                    ui.heading("Servers");
+                    ui.add_space(8.0);
+                    if locked {
+                        ui.label("Your saved servers are locked.");
+                        if ui.button("Unlock…").on_hover_text("Type the Administrator Password.").clicked() {
+                            *command = Some(Command::Unlock);
+                        }
+                    } else if servers.is_empty() {
+                        ui.label(RichText::new("No saved servers yet.").color(theme::of(ui).secondary));
+                    }
+                    for s in &servers {
+                        ui.horizontal(|ui| {
+                            let on = current.as_deref() == Some(s.name.as_str());
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(&s.name).strong());
+                                ui.label(RichText::new(format!("{} · {}", s.url, s.email)).color(theme::of(ui).secondary).small());
+                            });
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui.add_enabled(!running, Button::new("Sign Out")).on_hover_text(format!("Sign out of {} and forget it.", s.name)).clicked() {
+                                    *command = Some(Command::SignOut(s.name.clone()));
+                                }
+                                if ui.add_enabled(!on && !running, Button::new(if on { "In Use" } else { "Use" })).on_hover_text(format!("Use {}.", s.name)).clicked() {
+                                    *command = Some(Command::UseServer(s.name.clone()));
+                                }
+                            });
+                        });
+                        ui.separator();
+                    }
+                    ui.add_space(10.0);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if default_button(ui, "Done", true).on_hover_text("Close.").clicked() {
+                            next = Dialog::None;
+                        }
+                        if ui.add_enabled(!running, Button::new("Sign In…").min_size(vec2(84.0, 28.0))).on_hover_text("Add an Immich server.").clicked() {
+                            *command = Some(Command::SignIn);
+                        }
+                    });
+                });
+                if closed {
+                    next = Dialog::None;
+                }
+            }
+            Dialog::Settings => {
+                let mut appearance = self.settings.appearance;
+                let root = self.data.root.display().to_string();
+                let closed = modal(ui, "settings", 420.0, |ui| {
+                    ui.heading("Settings");
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        ui.label("Appearance");
+                        for (a, word) in [(Appearance::System, "As the System"), (Appearance::Light, "Light"), (Appearance::Dark, "Dark")] {
+                            ui.radio_value(&mut appearance, a, word).on_hover_text("Light or dark, or the same as the system; the app remembers it.");
+                        }
+                    });
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(format!("The app keeps its data in {root}.")).color(theme::of(ui).secondary).small());
+                    ui.add_space(14.0);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if default_button(ui, "Done", true).on_hover_text("Close.").clicked() {
+                            next = Dialog::None;
+                        }
+                    });
+                });
+                if appearance != self.settings.appearance {
+                    *command = Some(Command::Appear(appearance));
+                }
+                if closed {
+                    next = Dialog::None;
+                }
+            }
+            Dialog::About => {
+                let closed = modal(ui, "about", 380.0, |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.heading(APP_NAME);
+                        ui.label(RichText::new(format!("Version {VERSION}")).color(theme::of(ui).secondary));
+                        ui.add_space(8.0);
+                        ui.label(TAGLINE);
+                        ui.add_space(8.0);
+                        ui.label(RichText::new(format!("By {AUTHOR}. A testing app, provided as is.")).color(theme::of(ui).secondary).small());
+                        ui.add_space(12.0);
+                        if default_button(ui, "Done", true).on_hover_text("Close.").clicked() {
+                            next = Dialog::None;
+                        }
+                    });
+                });
+                if closed {
+                    next = Dialog::None;
+                }
+            }
+            Dialog::Help => {
+                let closed = modal(ui, "help", 460.0, |ui| {
+                    ui.heading(format!("{APP_NAME} Help"));
+                    ui.add_space(8.0);
+                    for line in [
+                        "1. Sign in to your Immich server with the picker at the top left (Sign In…).",
+                        "2. Choose where the photos and videos come from (From) and where they go (To). You can also drop a folder on the window.",
+                        "3. The app reads the source and asks the destination what it already has. The figures show what will be transferred.",
+                        "4. Untick any file you want to leave out, then press Start. Pause lets the files in progress finish; Cancel stops without leaving anything half-made.",
+                        "5. Failed files keep their reason; hover over one to read it, and Retry Failed tries them again.",
+                        "Files are never changed or re-encoded, and nothing is ever deleted from the source or the destination.",
+                    ] {
+                        ui.label(line);
+                        ui.add_space(3.0);
+                    }
+                    ui.add_space(10.0);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if default_button(ui, "Done", true).on_hover_text("Close.").clicked() {
+                            next = Dialog::None;
+                        }
+                    });
+                });
+                if closed {
+                    next = Dialog::None;
+                }
+            }
+            Dialog::Restore(file) => {
+                let mut go = false;
+                let closed = modal(ui, "restore", 420.0, |ui| {
+                    ui.heading("Restore App Data?");
+                    ui.add_space(8.0);
+                    ui.label(format!("The saved servers and the record of past transfers will be replaced by the ones in {}. The saved servers then open with the Administrator Password they were sealed with.", file.display()));
+                    ui.add_space(14.0);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.add(Button::new("Restore").min_size(vec2(84.0, 28.0))).on_hover_text("Replace the app's data with the backup.").clicked() {
+                            go = true;
+                        }
+                        if default_button(ui, "Cancel", true).on_hover_text("Keep the app's data as it is.").clicked() {
+                            next = Dialog::None;
+                        }
+                    });
+                });
+                if closed {
+                    next = Dialog::None;
+                }
+                if go {
+                    next = match self.data.restore(&file) {
+                        Ok(()) => {
+                            self.vault = None;
+                            self.server = None;
+                            self.load();
+                            self.dialog.clone()
+                        }
+                        Err(e) => Dialog::Message("Not restored".into(), e),
+                    };
+                }
+            }
+            Dialog::Message(title, text) => {
+                let closed = modal(ui, "message", 400.0, |ui| {
+                    ui.heading(&title);
+                    ui.add_space(8.0);
+                    ui.label(&text);
+                    ui.add_space(14.0);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if default_button(ui, "OK", true).on_hover_text("Close.").clicked() {
+                            next = Dialog::None;
+                        }
+                    });
+                });
+                if closed {
+                    next = Dialog::None;
+                }
+            }
+        }
+        if self.dialog == Dialog::None {
+            self.dialog = next;
+        }
+    }
+}
+
+// ---- Small pieces ----
+
+/// A shortcut as the menus and hover texts show it; on the Mac, Return, Escape and ⌘? as its menus write them.
+fn keys(ui: &egui::Ui, s: &KeyboardShortcut) -> String {
+    if ui.ctx().os() == egui::os::OperatingSystem::Mac {
+        match *s {
+            START => return "↩".into(),
+            CANCEL => return "esc".into(),
+            HELP => return "⌘?".into(),
+            _ => {}
+        }
+    }
+    ui.ctx().format_shortcut(s)
+}
+
+/// 12,480.
+pub fn count(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// "About 2 h 10 min left".
+pub fn time_left(secs: f64) -> String {
+    let m = (secs / 60.0).round() as u64;
+    if secs < 60.0 {
+        "Less than a minute left".into()
+    } else if m < 60 {
+        format!("About {m} min left")
+    } else {
+        format!("About {} h {} min left", m / 60, m % 60)
+    }
+}
+
+/// The host name from a URL, for a server's default name.
+pub fn host(url: &str) -> String {
+    let u = normalise_url(url);
+    let rest = u.split_once("://").map(|(_, r)| r).unwrap_or(&u);
+    rest.split(['/', ':']).next().unwrap_or(rest).to_string()
+}
+
+fn state_words(s: &Status, text: Color32, weak: Color32) -> (String, Color32) {
+    match s {
+        Status::Waiting => ("Waiting".into(), weak),
+        Status::Active(what, _) => (what.clone(), weak),
+        Status::Done => ("Done".into(), weak),
+        Status::AlreadyThere => ("Already there".into(), weak),
+        Status::Failed(why) => (format!("Failed: {}", short_reason(why)), text),
+    }
+}
+
+/// The short reason for the State column; the full message is in the row's hover text.
+fn short_reason(why: &str) -> String {
+    let w = why.strip_prefix("Failed after 3 tries. ").unwrap_or(why);
+    let w = w.strip_prefix("The server answered ").map(|r| format!("server answered {r}")).unwrap_or_else(|| w.to_string());
+    w.trim_end_matches('.').to_string()
+}
+
+/// The row's state icon: a hollow circle (waiting), an arc (hashing), an arrow (sending), a filled tick (done),
+/// a hollow tick (already there), an exclamation mark (failed).
+fn state_icon(ui: &egui::Ui, c: egui::Pos2, s: &Status) {
+    let col = ui.visuals().text_color();
+    let r = 7.0;
+    let stroke = Stroke::new(1.3, col);
+    let p = ui.painter();
+    match s {
+        Status::Waiting => {
+            p.circle_stroke(c, r, Stroke::new(1.3, theme::of(ui).secondary));
+        }
+        Status::Active(what, _) if what == "Hashing" => {
+            let pts: Vec<egui::Pos2> = (0..=20).map(|i| {
+                let a = -std::f32::consts::FRAC_PI_2 + i as f32 / 20.0 * std::f32::consts::PI * 1.4;
+                c + vec2(a.cos(), a.sin()) * r
+            }).collect();
+            p.add(egui::Shape::line(pts, stroke));
+        }
+        Status::Active(..) => {
+            p.circle_stroke(c, r, stroke);
+            p.line_segment([c + vec2(0.0, 4.0), c + vec2(0.0, -4.0)], stroke);
+            p.line_segment([c + vec2(0.0, -4.0), c + vec2(-3.0, -1.0)], stroke);
+            p.line_segment([c + vec2(0.0, -4.0), c + vec2(3.0, -1.0)], stroke);
+        }
+        Status::Done => {
+            p.circle_filled(c, r, col);
+            let bg = theme::of(ui).content;
+            p.line_segment([c + vec2(-3.5, 0.0), c + vec2(-1.0, 2.8)], Stroke::new(1.6, bg));
+            p.line_segment([c + vec2(-1.0, 2.8), c + vec2(3.8, -2.8)], Stroke::new(1.6, bg));
+        }
+        Status::AlreadyThere => {
+            let weak = Stroke::new(1.3, theme::of(ui).secondary);
+            p.circle_stroke(c, r, weak);
+            p.line_segment([c + vec2(-3.5, 0.0), c + vec2(-1.0, 2.8)], weak);
+            p.line_segment([c + vec2(-1.0, 2.8), c + vec2(3.8, -2.8)], weak);
+        }
+        Status::Failed(_) => {
+            p.circle_stroke(c, r, stroke);
+            p.line_segment([c + vec2(0.0, -4.0), c + vec2(0.0, 1.0)], Stroke::new(1.6, col));
+            p.circle_filled(c + vec2(0.0, 3.6), 0.9, col);
+        }
+    }
+}
+
+/// Cuts a text that doesn't fit to "…".
+fn elide(ui: &egui::Ui, text: &str, font: FontId, colour: Color32, width: f32, laid: Arc<egui::Galley>) -> Arc<egui::Galley> {
+    if laid.rows.len() <= 1 {
+        return laid;
+    }
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font, colour);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+    ui.painter().layout_job(job)
+}
+
+/// The pickers' drop-down mark: a thin chevron, as on the server picker.
+fn combo_chevron(ui: &egui::Ui, rect: egui::Rect, visuals: &egui::style::WidgetVisuals, _open: bool) {
+    chevron(ui, rect.center(), visuals.fg_stroke.color);
+}
+
+/// A row's tick box: filled with a white tick when on, an outline when off.
+fn tick_box(ui: &egui::Ui, rect: egui::Rect, on: bool, enabled: bool) {
+    let mut colour = ui.visuals().strong_text_color();
+    if !enabled {
+        colour = colour.gamma_multiply(0.5);
+    }
+    let r = egui::Rect::from_center_size(rect.center(), vec2(15.0, 15.0));
+    if on {
+        ui.painter().rect_filled(r, 3.0, colour);
+        let bg = theme::of(ui).content;
+        let c = r.center();
+        ui.painter().line_segment([c + vec2(-4.0, 0.2), c + vec2(-1.2, 3.2)], Stroke::new(1.8, bg));
+        ui.painter().line_segment([c + vec2(-1.2, 3.2), c + vec2(4.2, -3.2)], Stroke::new(1.8, bg));
+    } else {
+        ui.painter().rect_stroke(r, 3.0, Stroke::new(1.2, theme::of(ui).secondary), egui::StrokeKind::Inside);
+    }
+}
+
+fn chevron(ui: &egui::Ui, c: egui::Pos2, colour: Color32) {
+    let s = Stroke::new(1.4, colour);
+    ui.painter().line_segment([c + vec2(-4.5, -2.0), c + vec2(0.0, 2.5)], s);
+    ui.painter().line_segment([c + vec2(0.0, 2.5), c + vec2(4.5, -2.0)], s);
+}
+
+/// A folder path shown like a field, `~` for the home folder.
+fn path_field(ui: &mut egui::Ui, path: Option<&PathBuf>, empty: &str, width: f32) {
+    let palette = theme::of(ui);
+    let (text, colour) = match path {
+        Some(p) => {
+            let home = std::env::var("HOME").unwrap_or_default();
+            let s = p.display().to_string();
+            (if !home.is_empty() && s.starts_with(&home) { format!("~{}", &s[home.len()..]) } else { s }, ui.visuals().text_color())
+        }
+        None => (empty.to_string(), palette.secondary),
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
+    ui.painter().rect(rect, 6.0, palette.content, Stroke::new(1.0, palette.separator), egui::StrokeKind::Inside);
+    let mut job = egui::text::LayoutJob::simple_singleline(text.clone(), FontId::proportional(13.5), colour);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width - 16.0);
+    let g = ui.painter().layout_job(job);
+    ui.painter().galley(pos2(rect.left() + 8.0, rect.center().y - g.size().y / 2.0), g, colour);
+    let full = path.map(|p| p.display().to_string()).unwrap_or_else(|| empty.to_string());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
+    response.on_hover_text(full);
+}
+
+fn notice_line(ui: &mut egui::Ui, text: &str) {
+    let palette = theme::of(ui);
+    egui::Frame::new().stroke(Stroke::new(1.0, palette.separator)).corner_radius(6.0).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+            let c = r.center();
+            let s = Stroke::new(1.2, palette.secondary);
+            ui.painter().circle_stroke(c, 6.5, s);
+            ui.painter().line_segment([c + vec2(0.0, -0.5), c + vec2(0.0, 3.5)], s);
+            ui.painter().circle_filled(c + vec2(0.0, -3.0), 0.8, palette.secondary);
+            ui.label(RichText::new(text).color(palette.secondary));
+        });
+    });
+}
+
+/// A line under a field saying what went wrong, with an exclamation mark.
+fn problem(ui: &mut egui::Ui, text: &str) {
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+        state_icon(ui, r.center(), &Status::Failed(String::new()));
+        ui.label(text);
+    });
+}
+
+/// A line under a field saying a check passed, with a filled tick.
+fn fine(ui: &mut egui::Ui, text: &str) {
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+        state_icon(ui, r.center(), &Status::Done);
+        ui.label(RichText::new(text).color(theme::of(ui).secondary));
+    });
+}
+
+/// The sheet's default button: filled with the text colour.
+fn default_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> egui::Response {
+    let palette = theme::of(ui);
+    let b = if enabled { Button::new(RichText::new(label).color(palette.content).strong()).fill(ui.visuals().strong_text_color()) } else { Button::new(label) };
+    ui.add_enabled(enabled, b.min_size(vec2(84.0, 28.0)))
+}
+
+/// A sheet over the window. Returns whether it was dismissed (Esc or a click outside).
+fn modal(ui: &mut egui::Ui, id: &'static str, width: f32, add: impl FnOnce(&mut egui::Ui)) -> bool {
+    let frame = egui::Frame::popup(ui.style()).inner_margin(20);
+    egui::Modal::new(egui::Id::unique(id))
+        .frame(frame)
+        .show(ui.ctx(), |ui| {
+            ui.set_width(width);
+            add(ui);
+        })
+        .should_close()
+}
+
+/// The header's 📌 Keep on Top, a pin drawn so it needs no font; highlighted while it is on.
+fn pin_button(ui: &mut egui::Ui, on: bool, shortcut: &str) -> egui::Response {
+    let response = ui.add(Button::new("     ").selected(on).min_size(vec2(34.0, 30.0)));
+    let color = if on { ui.visuals().selection.stroke.color } else { ui.visuals().widgets.inactive.fg_stroke.color };
+    let c = response.rect.center();
+    let (dx, dy) = (std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2);
+    let along = |t: f32| c + vec2(t * dx, -t * dy);
+    let across = vec2(dy, dx);
+    let stroke = Stroke::new(1.5, color);
+    let painter = ui.painter();
+    painter.circle_filled(along(4.2), 3.6, color);
+    painter.line_segment([along(0.8) - across * 4.2, along(0.8) + across * 4.2], stroke);
+    painter.line_segment([along(0.8), along(-7.4)], stroke);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, "Keep on Top"));
+    response.on_hover_text(format!("Keep this window above other windows. ({shortcut})"))
+}
+
+fn item(ui: &mut egui::Ui, command: &mut Option<Command>, value: Command, enabled: bool, label: &str, shortcut: &str, hover: &str) {
+    let button = Button::new(label).shortcut_text(shortcut);
+    if ui.add_enabled(enabled, button).on_hover_text(hover).on_disabled_hover_text(hover).clicked() {
+        *command = Some(value);
+        ui.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn figures_read_plainly() {
+        assert_eq!(count(12480), "12,480");
+        assert_eq!(count(7), "7");
+        assert_eq!(count(1_000_000), "1,000,000");
+        assert_eq!(time_left(30.0), "Less than a minute left");
+        assert_eq!(time_left(7800.0), "About 2 h 10 min left");
+        assert_eq!(host("photos.family.lan:2283/"), "photos.family.lan");
+        assert_eq!(host("http://10.0.0.5:2283"), "10.0.0.5");
+        assert_eq!(short_reason("Failed after 3 tries. The server answered 413: Request Entity Too Large"), "server answered 413: Request Entity Too Large");
+    }
+
+    #[test]
+    fn filters_keep_their_states() {
+        assert!(Filter::Active.keeps(&Status::Active("Hashing".into(), 0.0)));
+        assert!(!Filter::Done.keeps(&Status::AlreadyThere));
+        assert!(Filter::All.keeps(&Status::Failed("x".into())));
+    }
+}

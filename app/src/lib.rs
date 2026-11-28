@@ -1,3 +1,24 @@
 //! Gallery Syncher: the command line and the window over the shared core.
 
 pub mod cli;
+pub mod theme;
+pub mod ui;
+
+pub const APP_NAME: &str = "Gallery Syncher";
+pub const VERSION: &str = env!("GS_VERSION");
+pub const TAGLINE: &str = "Moves photos and videos, with their metadata, between a folder, Immich, iCloud Photos and Google Photos.";
+pub const AUTHOR: &str = "dunkelherzmann";
+
+/// Keep on Top also floats the window over other apps' full-screen windows and on every desktop.
+#[cfg(target_os = "macos")]
+pub fn float_over_full_screen(on: bool) {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSWindowCollectionBehavior};
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let app = NSApplication::sharedApplication(mtm);
+    let floating = NSWindowCollectionBehavior::FullScreenAuxiliary | NSWindowCollectionBehavior::CanJoinAllSpaces;
+    for window in app.windows().iter() {
+        let behavior = window.collectionBehavior();
+        window.setCollectionBehavior(if on { behavior | floating } else { behavior & !floating });
+    }
+}

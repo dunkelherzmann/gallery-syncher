@@ -6,9 +6,18 @@ publish.workspace = true
 
 [dependencies]
 gs-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rpassword = "7"
+eframe = "0.37.0"
+egui = "0.37.0"
+rfd = "0.18.0"
 
 [dev-dependencies]
 tempfile = "3"
 getrandom = "0.4.3"
+egui_kittest = { version = "0.37.0", features = ["wgpu", "snapshot"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSWindow", "NSResponder"] }
