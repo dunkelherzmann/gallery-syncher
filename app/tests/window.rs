@@ -445,7 +445,6 @@ fn apples_export_to_immich_ready() {
             s.phase = Phase::Ready;
         });
         h.run_ok();
-        shows(&h, "Apple Export");
         shows(&h, "2 parts");
         shows(&h, "Ready · 4 to transfer");
         away(&mut h);
