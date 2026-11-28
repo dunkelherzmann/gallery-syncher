@@ -39,6 +39,12 @@ findings fnd_1–17).
   The small sheet mockups are approved (design/reviews.md). Waiting on him: the Google Cloud project.
 - Next: PhotoKit (iCloud) both ways, Takeout from Drive, Google Photos upload, the other pairs, `.app` install.
 
+## Linux (branch `linux-port`, merged with the Windows port)
+- Worker clone `~/Projects/gallery-syncher` on machine `linux` (no remote: send commits as an incremental `git bundle`
+  with `mc-exec linux --put`, then `git fetch` it there). `linux/scripts/build.sh --install` builds and installs the
+  Flatpak `org.gallerysyncher.app`; snapshots in `app/tests/snapshots-linux` (drawn on the worker, never on the Mac).
+- Apple Export source (`core/src/apple_export.rs`) replaces iCloud Photos in the From list off the Mac.
+
 ## Icon
 - `icon/icon.svg` (64 px and up) and `icon/icon-small.svg` (16 and 32 px) are the sources; `icon/make.sh` draws
   `app/assets/icon-*.png` from them and `macos/scripts/build.sh` builds the `.icns`. Edit the SVGs, never the PNGs.
@@ -52,3 +58,8 @@ findings fnd_1–17).
 - A window test that might rescan must never reach Photos (a macOS prompt in Claude's name): set `state = None`.
 - Pictures that aren't about hovering call `away(&mut h)` first, or the test pointer is drawn in them.
 - A version number in a snapshot changes every commit: the tests set `AppState.version`.
+- Linux (GNOME, Wayland): winit can't tell egui the system's light/dark, so `main.rs` reads the portal's
+  `color-scheme` and sets egui's fallback theme plus the title bar's (`ViewportCommand::SetTheme`). Keep on Top needs
+  the app's GNOME Shell helper; inside the Flatpak every D-Bus name it calls needs a `--talk-name` in the manifest,
+  or the call fails as if GNOME weren't there.
+- Inter off the Mac must be the variable font: a static Regular file silently draws every "semibold" as regular.
