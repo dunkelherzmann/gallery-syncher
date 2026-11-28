@@ -17,6 +17,9 @@ finish-args:
   - --filesystem=home
   # Screen readers and other assistive tools find the window through the accessibility bus.
   - --talk-name=org.a11y.Bus
+  # Keep on Top: GNOME Shell turns on the app's own helper, which then keeps the window above others.
+  - --talk-name=org.gnome.Shell.Extensions
+  - --talk-name=org.gallerysyncher.KeepOnTop
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin
   # Local builds fetch the crates with cargo (a Flathub build would vendor them).
