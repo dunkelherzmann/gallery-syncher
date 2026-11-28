@@ -510,7 +510,7 @@ impl Source for TakeoutSource {
                 state.lock().unwrap().remember_sha1(&key, meta.len(), modified, &sum);
                 Some(sum)
             }
-            Origin::Immich(_) => None,
+            Origin::Immich(_) | Origin::Photos(..) => None,
         }
     }
 
@@ -530,7 +530,7 @@ impl Source for TakeoutSource {
                 }
                 Ok(to)
             }
-            Origin::Immich(_) => Err("Not a Takeout file.".into()),
+            Origin::Immich(_) | Origin::Photos(..) => Err("Not a Takeout file.".into()),
         }
     }
 }

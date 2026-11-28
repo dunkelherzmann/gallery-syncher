@@ -18,6 +18,9 @@ pub enum Place {
     Immich(Vec<String>),
     /// Google Takeout: archives (`.zip`, `.tgz`) or unpacked folders, read as one. A source only.
     Takeout(Vec<PathBuf>),
+    /// The Mac's Photos library (iCloud Photos through Photos' own sync). As a source: also send the original of
+    /// each edited photo when true.
+    Photos(bool),
 }
 
 impl Place {
@@ -27,9 +30,10 @@ impl Place {
         match kind {
             "immich" => Ok(Place::Immich(rest.split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect())),
             "folder" if !rest.is_empty() => Ok(Place::Folder(expand(rest))),
+            "photos" | "icloud" => Ok(Place::Photos(rest == "edited-originals")),
             "takeout" if !rest.is_empty() => Ok(Place::Takeout(rest.split(',').map(str::trim).filter(|s| !s.is_empty()).map(expand).collect())),
             _ if text.contains('/') || text.starts_with('.') || text.starts_with('~') => Ok(Place::Folder(expand(text))),
-            _ => Err(format!("\"{text}\" isn't a place. Use folder:<path>, immich, immich:<album>,<album> or takeout:<archive>,<archive>.")),
+            _ => Err(format!("\"{text}\" isn't a place. Use folder:<path>, immich, immich:<album>,<album> or takeout:<archive>,<archive> or photos.")),
         }
     }
 
@@ -75,6 +79,7 @@ pub fn source(place: &Place, server: Option<&Server>) -> Result<Arc<dyn Source>,
             let types = server.and_then(|s| s.media_types().ok());
             Ok(Arc::new(crate::takeout::TakeoutSource::new(inputs.clone(), types)))
         }
+        Place::Photos(edited_originals) => Ok(Arc::new(crate::photos::PhotosSource { edited_originals: *edited_originals })),
     }
 }
 
@@ -85,6 +90,7 @@ pub fn destination(place: &Place, server: Option<&Server>, scratch: &Path) -> Re
             let server = server.ok_or(NOT_SIGNED_IN)?;
             Ok(Arc::new(ImmichDestination { server: server.clone(), scratch: scratch.join("sidecars") }))
         }
+        Place::Photos(_) => Ok(Arc::new(crate::photos::PhotosDestination::new(&scratch.join("photos")))),
         Place::Takeout(_) => Err("Google Takeout can only be a source. To send to Google Photos, choose Google Photos.".into()),
     }
 }
@@ -138,6 +144,8 @@ mod tests {
         assert_eq!(Place::parse("folder:/tmp/x").unwrap(), Place::Folder("/tmp/x".into()));
         assert_eq!(Place::parse("./pics").unwrap(), Place::Folder("./pics".into()));
         assert_eq!(Place::parse("takeout:/a/t-001.zip, /a/t-002.zip").unwrap(), Place::Takeout(vec!["/a/t-001.zip".into(), "/a/t-002.zip".into()]));
+        assert_eq!(Place::parse("photos").unwrap(), Place::Photos(false));
+        assert_eq!(Place::parse("photos:edited-originals").unwrap(), Place::Photos(true));
         assert!(Place::parse("dropbox").is_err());
         assert!(Place::parse("folder:").is_err());
         assert!(Place::Immich(vec![]).same_kind(&Place::Immich(vec!["a".into()])));

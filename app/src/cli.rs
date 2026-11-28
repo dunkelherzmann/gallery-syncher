@@ -14,8 +14,8 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const HELP: &str = "Gallery Syncher moves photos and videos, with their metadata, from a folder, a Google Takeout or
-Immich to a folder or Immich.
+const HELP: &str = "Gallery Syncher moves photos and videos, with their metadata, between a folder, Immich and the Mac's
+Photos library (iCloud Photos), and from a Google Takeout.
 
 Usage: gallery-syncher <command> [options]
 
@@ -31,15 +31,20 @@ Commands:
                                current server, with each photo's date, place, favourite and albums.
   download <folder>            Download from the current server into a folder, a subfolder per album.
                                Option: --album <name> (repeat it; everything when left out).
+  photos-to-immich             Upload the Mac's Photos library (iCloud Photos) to the current server, with
+                               albums, favourites and Live Photos.
+  immich-to-photos             Import from the current server into the Photos library (--album as for download).
   transfer --from <place> --to <place>
                                Any source to any destination. Places: folder:<path>, immich,
-                               immich:<album>,<album>, takeout:<archive>,<archive> (a source only).
+                               immich:<album>,<album>, photos (photos:edited-originals also sends the
+                               original of each edited photo), takeout:<archive>,<archive> (a source only).
                                scan takes --from and --to the same way.
   status                       The current server, whether you're signed in, and what the app remembers.
 
-Every command takes --json for output a program can read.
+Every command takes --json for output a program can read. Moving commands take --limit <n> to move only
+the first n files.
 
-The Administrator Password that seals the saved sign-ins comes from GALLERY_SYNCHER_PASSWORD, or is asked for.
+The Administrator Password that locks the saved sign-ins comes from GALLERY_SYNCHER_PASSWORD, or is asked for.
 The Immich password for login comes from IMMICH_PASSWORD, or is asked for; it is never saved.
 ";
 
@@ -53,10 +58,12 @@ struct Args {
     albums: Vec<String>,
     from: Option<String>,
     to: Option<String>,
+    /// Only the first N files (to try a route on a few).
+    limit: Option<usize>,
 }
 
 fn parse(args: Vec<String>) -> Result<Args, String> {
-    let mut a = Args { command: String::new(), positional: vec![], json: false, email: None, name: None, trust: false, albums: vec![], from: None, to: None };
+    let mut a = Args { command: String::new(), positional: vec![], json: false, email: None, name: None, trust: false, albums: vec![], from: None, to: None, limit: None };
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         let mut value = |flag: &str| it.next().ok_or_else(|| format!("{flag} needs a value."));
@@ -68,6 +75,7 @@ fn parse(args: Vec<String>) -> Result<Args, String> {
             "--album" => a.albums.push(value("--album")?),
             "--from" => a.from = Some(value("--from")?),
             "--to" => a.to = Some(value("--to")?),
+            "--limit" => a.limit = Some(value("--limit")?.parse().map_err(|_| "--limit needs a number.".to_string())?),
             "-h" | "--help" => a.command = "help".into(),
             s if s.starts_with("--") => return Err(format!("Unknown option {s}.")),
             _ if a.command.is_empty() => a.command = arg,
@@ -135,7 +143,7 @@ fn dispatch(a: Args) -> Out {
         "logout" => logout(&data, &a),
         "use" => use_server(&data, &a),
         "status" => status(&data, &a),
-        "scan" | "transfer" | "upload" | "download" | "import-takeout" => {
+        "scan" | "transfer" | "upload" | "download" | "import-takeout" | "photos-to-immich" | "immich-to-photos" => {
             let (from, to) = route_of(&a)?;
             move_files(&data, &a, from, to, a.command == "scan")
         }
@@ -157,6 +165,8 @@ fn route_of(a: &Args) -> Result<(Place, Place), Fail> {
         "import-takeout" if !a.positional.is_empty() => (format!("takeout:{}", a.positional.join(",")), a.to.clone().unwrap_or_else(|| "immich".into())),
         "import-takeout" => return Err(usage("import-takeout needs the Takeout archives or folder: gallery-syncher import-takeout <archive>...")),
         "download" => (format!("immich:{}", a.albums.join(",")), one_folder(a, "download")?),
+        "photos-to-immich" => ("photos".to_string(), "immich".to_string()),
+        "immich-to-photos" => (format!("immich:{}", a.albums.join(",")), "photos".to_string()),
         "scan" if a.from.is_none() => (one_folder(a, "scan")?, a.to.clone().unwrap_or_else(|| "immich".into())),
         _ => (
             a.from.clone().ok_or_else(|| usage(format!("{} needs --from <place>.", a.command)))?,
@@ -345,7 +355,17 @@ fn move_files(data: &DataDir, a: &Args, from: Place, to: Place, scan_only: bool)
     let source = route::source(&from, server.as_ref())?;
     let dest = route::destination(&to, server.as_ref(), &data.scratch())?;
     let state = Arc::new(Mutex::new(State::load(&data.state())?));
-    let job = Job::new(transfer::plan(&*source)?);
+    let mut items = transfer::plan(&*source)?;
+    if let Some(n) = a.limit {
+        items.truncate(n);
+        // A Live Photo whose video was cut off goes alone.
+        for i in items.iter_mut() {
+            if i.asset.live_video.is_some_and(|v| v >= n) {
+                i.asset.live_video = None;
+            }
+        }
+    }
+    let job = Job::new(items);
     transfer::check(&job, &*source, &*dest, &state)?;
     let mut drops = source.notes();
     drops.extend(dest.drops(&job.items.lock().unwrap().iter().map(|i| i.asset.clone()).collect::<Vec<_>>()));

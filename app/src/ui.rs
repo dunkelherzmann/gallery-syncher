@@ -37,15 +37,17 @@ const OPEN_DEST: KeyboardShortcut = KeyboardShortcut::new(Modifiers { shift: tru
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SourceKind {
     Folder,
+    Photos,
     Takeout,
     Immich,
 }
 
 impl SourceKind {
-    pub const ALL: [SourceKind; 3] = [SourceKind::Folder, SourceKind::Takeout, SourceKind::Immich];
+    pub const ALL: [SourceKind; 4] = [SourceKind::Folder, SourceKind::Photos, SourceKind::Takeout, SourceKind::Immich];
     fn label(self) -> &'static str {
         match self {
             SourceKind::Folder => "Folder",
+            SourceKind::Photos => "iCloud Photos",
             SourceKind::Takeout => "Google Takeout",
             SourceKind::Immich => "Immich",
         }
@@ -56,14 +58,16 @@ impl SourceKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DestKind {
     Immich,
+    Photos,
     Folder,
 }
 
 impl DestKind {
-    pub const ALL: [DestKind; 2] = [DestKind::Immich, DestKind::Folder];
+    pub const ALL: [DestKind; 3] = [DestKind::Immich, DestKind::Photos, DestKind::Folder];
     fn label(self) -> &'static str {
         match self {
             DestKind::Immich => "Immich",
+            DestKind::Photos => "iCloud Photos",
             DestKind::Folder => "Folder",
         }
     }
@@ -89,11 +93,13 @@ pub struct Settings {
     pub to_folder: Option<PathBuf>,
     /// The Takeout archives (or unpacked folder) chosen on this computer.
     pub takeout: Vec<PathBuf>,
+    /// From iCloud Photos: also send the original of each edited photo (off by default; spec 3.2).
+    pub edited_originals: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { keep_on_top: false, appearance: Appearance::System, from: SourceKind::Folder, to: DestKind::Immich, from_folder: None, to_folder: None, takeout: Vec::new() }
+        Settings { keep_on_top: false, appearance: Appearance::System, from: SourceKind::Folder, to: DestKind::Immich, from_folder: None, to_folder: None, takeout: Vec::new(), edited_originals: false }
     }
 }
 
@@ -410,7 +416,18 @@ impl AppState {
         egui::Panel::bottom("footer").frame(frame(palette.bar).inner_margin(egui::Margin::symmetric(14, 10))).show(ui, |ui| self.footer(ui, &mut command));
         egui::CentralPanel::default().frame(frame(palette.content).inner_margin(egui::Margin::symmetric(14, 10))).show(ui, |ui| {
             self.route_row(ui, &mut command);
-            if let Some(notice) = self.notice() {
+            if self.settings.from == SourceKind::Photos {
+                // The iCloud notice, with its one option (design/layout.md, notice line).
+                ui.add_space(4.0);
+                let mut extra = self.notice().map(|n| format!(" {n}")).unwrap_or_default();
+                extra.insert_str(0, "Originals kept only in iCloud are downloaded first.");
+                let mut on = self.settings.edited_originals;
+                notice_with_option(ui, &extra, "Also upload originals of edited photos", &mut on, "Also upload the original of each edited photo, beside the edited one.", !self.running());
+                if on != self.settings.edited_originals {
+                    self.settings.edited_originals = on;
+                    self.route_changed();
+                }
+            } else if let Some(notice) = self.notice() {
                 ui.add_space(4.0);
                 notice_line(ui, &notice);
             }
@@ -499,10 +516,12 @@ impl AppState {
             SourceKind::Immich => Place::Immich(self.chosen_albums.clone()),
             SourceKind::Takeout if self.settings.takeout.is_empty() => return Err(None),
             SourceKind::Takeout => Place::Takeout(self.settings.takeout.clone()),
+            SourceKind::Photos => Place::Photos(self.settings.edited_originals),
         };
         let to = match self.settings.to {
             DestKind::Folder => Place::Folder(self.settings.to_folder.clone().ok_or(None)?),
             DestKind::Immich => Place::Immich(vec![]),
+            DestKind::Photos => Place::Photos(false),
         };
         if (from.needs_server() || to.needs_server()) && self.server.is_none() {
             return Err(Some(match &self.server_state {
@@ -1013,6 +1032,10 @@ impl AppState {
                     }
                 }
                 SourceKind::Immich => self.album_picker(ui, running),
+                SourceKind::Photos => {
+                    ui.label(RichText::new("Photos library on this Mac").color(theme::of(ui).secondary))
+                        .on_hover_text("The Photos library, which Photos keeps in step with iCloud Photos. macOS asks once for access.");
+                }
                 SourceKind::Takeout => {
                     ui.add_enabled_ui(!running, |ui| {
                         theme::field_look(ui);
@@ -1059,6 +1082,10 @@ impl AppState {
             if to != self.settings.to {
                 self.settings.to = to;
                 self.route_changed();
+            }
+            if self.settings.to == DestKind::Photos {
+                ui.label(RichText::new("Albums named as at the source").color(theme::of(ui).secondary))
+                    .on_hover_text("Each album at the source becomes a Photos album of the same name; missing ones are made.");
             }
             if self.settings.to == DestKind::Folder {
                 path_field(ui, self.settings.to_folder.as_ref(), "No folder chosen", 150.0, self.dialog == Dialog::None);
@@ -2023,6 +2050,26 @@ fn notice_line(ui: &mut egui::Ui, text: &str) {
             ui.painter().line_segment([c + vec2(0.0, -0.5), c + vec2(0.0, 3.5)], s);
             ui.painter().circle_filled(c + vec2(0.0, -3.0), 0.8, palette.secondary);
             ui.add(egui::Label::new(RichText::new(text).color(palette.secondary)).wrap());
+        });
+    });
+}
+
+/// The notice line with one option at its right.
+fn notice_with_option(ui: &mut egui::Ui, text: &str, option: &str, on: &mut bool, hover: &str, enabled: bool) {
+    let palette = theme::of(ui);
+    egui::Frame::new().fill(palette.card).stroke(Stroke::new(1.0, palette.separator)).corner_radius(6.0).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+            let c = r.center();
+            let s = Stroke::new(1.2, palette.secondary);
+            ui.painter().circle_stroke(c, 6.5, s);
+            ui.painter().line_segment([c + vec2(0.0, -0.5), c + vec2(0.0, 3.5)], s);
+            ui.painter().circle_filled(c + vec2(0.0, -3.0), 0.8, palette.secondary);
+            ui.label(RichText::new(text).color(palette.secondary));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add_enabled(enabled, egui::Checkbox::new(on, option)).on_hover_text(hover);
+            });
         });
     });
 }

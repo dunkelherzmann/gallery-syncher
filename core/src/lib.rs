@@ -4,6 +4,7 @@ pub mod asset;
 pub mod folder;
 pub mod immich;
 pub mod immich_route;
+pub mod photos;
 pub mod route;
 pub mod state;
 pub mod store;

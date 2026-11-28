@@ -369,6 +369,45 @@ fn a_running_transfer_shows_progress_a_failure_and_pauses() {
     results.unwrap();
 }
 
+/// From iCloud Photos to Immich, scanned and ready (design/icloud-ready-*): the slot's text, the notice with its
+/// option, Start as the default button. Made-up rows: the test never touches the Photos library.
+#[test]
+fn icloud_photos_to_immich_ready() {
+    let mut results = egui_kittest::SnapshotResults::default();
+    for (theme, mode) in THEMES {
+        let d = folder(&format!("icloud-{mode}"));
+        let mut h = window(theme, d.join("data"), |s| {
+            s.settings.from = SourceKind::Photos;
+            s.settings.to = DestKind::Immich;
+            // No record of past transfers: a rescan (the option below starts one) stops before reading Photos.
+            s.state = None;
+            s.server_state = ServerState::SignedIn("Home server".into());
+            s.rescan = false;
+            let row = |name: &str, kind, size| Item { asset: asset(name, "", kind, size), selected: true, status: Status::Waiting, sha1: None, sent_as: None };
+            let items = vec![
+                row("IMG_0001.HEIC", Kind::Photo, 2_800_000),
+                row("IMG_0002.HEIC", Kind::Photo, 3_000_000),
+                row("IMG_0002.MOV", Kind::Video, 2_100_000),
+                row("IMG_0003.JPG", Kind::Photo, 4_200_000),
+                row("IMG_0005.MOV", Kind::Video, 96_000_000),
+            ];
+            s.work = Some(Work { job: Job::new(items), source: None, dest: None, started: (0, 0) });
+            s.phase = Phase::Ready;
+        });
+        h.run_ok();
+        shows(&h, "Photos library on this Mac");
+        shows(&h, "Ready · 5 to transfer");
+        away(&mut h);
+        picture(&mut h, &format!("icloud-ready-{mode}"));
+        h.get_by_label("Also upload originals of edited photos").click();
+        h.run_ok();
+        assert!(st(&h).settings.edited_originals, "the option is remembered");
+        assert!(st(&h).work.is_none(), "the rescan stopped before reading Photos");
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
+}
+
 #[test]
 fn keep_on_top_and_appearance_are_remembered() {
     let d = folder("remembered");

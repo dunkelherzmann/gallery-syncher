@@ -27,6 +27,8 @@ pub enum Origin {
     Immich(String),
     /// A file inside an archive (a Takeout `.zip` or `.tgz`): the archive and the entry's path in it.
     Archive(PathBuf, String),
+    /// A resource of an asset in the Mac's Photos library: the asset's id and the resource's type.
+    Photos(String, i64),
 }
 
 /// One photo or video with everything the app knows about it. Sources fill what they know; destinations keep what
