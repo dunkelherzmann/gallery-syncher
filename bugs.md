@@ -2,3 +2,5 @@
 
 - [x] The server refused every .mp4 (2026-11-28): Immich 3 wants a video's `duration` as whole milliseconds, the app sent "H:MM:SS.fff" (older servers' format), so uploads got 400 "Validation failed". Now sent per server version; errors also name the rejected field.
 - [x] From iCloud Photos nothing was ever "Already there" (2026-11-28): Photos files can't be hashed before sending, and the server's "duplicate" answer to the upload was counted as Done. Now shown as Already there.
+- [ ] Windows: the window doesn't follow a live light/dark switch (found in testing, 2026-11-28): switching Windows' app mode while Gallery Syncher is open leaves the window and its title bar in the old mode until it is restarted; a fresh start follows the system correctly. Seen with the registry switch plus the `WM_SETTINGCHANGE` "ImmersiveColorSet" broadcast Settings sends; winit 0.30 re-reads the mode on that message only when no theme is forced (egui sends none for System), so the cause is still open; not yet tried through the Settings app itself.
+  - [ ] Windows
