@@ -1504,6 +1504,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "zbus",
  "zip",
 ]
 
