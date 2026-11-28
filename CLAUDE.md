@@ -24,6 +24,8 @@ findings fnd_1–17).
 - Tests: `scripts/check.sh` (gitleaks, cargo audit, tests, clippy). Live tests (`core/tests/live_*.rs`) use the test
   server from untracked `scripts/hosts.env`; they skip without it.
 - Server quirk: with `sidecarData`, don't send the `filename` field (the server checks the sidecar's type against it).
+- Herbert's rule (2026-11-28): the receiving end decides what it already has (Immich's checksum check or its
+  "duplicate" answer). Never skip a file from the app's own memory of past sends: that risks false positives.
 - Field formats change between Immich majors (3.x wants `duration` as whole ms, older "H:MM:SS.fff"): check the
   server's own `GET /api/spec.json` and branch on `version.major`.
 - Also done: `core/src/photos.rs` (PhotoKit source and destination; Live pairs, edited originals, albums;
