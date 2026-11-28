@@ -2,13 +2,16 @@
 
 use gallery_syncher::{ui::AppState, APP_NAME};
 
-struct Window(AppState, #[cfg(target_os = "linux")] linux::Top);
+struct Window(AppState, #[cfg(target_os = "linux")] linux::Top, #[cfg(target_os = "linux")] linux::Scheme);
 
 impl eframe::App for Window {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.0.draw(ui);
         #[cfg(target_os = "linux")]
-        self.1.follow(&mut self.0, ui.ctx());
+        {
+            self.1.follow(&mut self.0, ui.ctx());
+            self.2.follow(ui.ctx());
+        }
     }
 }
 
@@ -18,6 +21,50 @@ mod linux {
     use gallery_syncher::keep_on_top::{apply, message, Outcome};
     use gallery_syncher::ui::{AppState, Dialog};
     use std::sync::{Arc, Mutex};
+
+    /// Light or dark as GNOME has it. Under Wayland winit can't tell egui the system's appearance, so egui would
+    /// stay dark; the desktop portal's `color-scheme` (0 no preference, 1 dark, 2 light) is read every second
+    /// instead, which works inside the Flatpak too, and becomes egui's fallback for "System".
+    pub struct Scheme {
+        dark: Arc<std::sync::atomic::AtomicU8>,
+        shown: u8,
+    }
+
+    impl Scheme {
+        pub fn watch() -> Scheme {
+            let dark = Arc::new(std::sync::atomic::AtomicU8::new(0));
+            let seen = dark.clone();
+            std::thread::spawn(move || {
+                let Ok(bus) = zbus::blocking::Connection::session() else { return };
+                loop {
+                    if let Some(v) = color_scheme(&bus) {
+                        seen.store(if v == 1 { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                }
+            });
+            Scheme { dark, shown: 0 }
+        }
+
+        pub fn follow(&mut self, ctx: &egui::Context) {
+            let now = self.dark.load(std::sync::atomic::Ordering::Relaxed);
+            if now != 0 && now != self.shown {
+                self.shown = now;
+                ctx.options_mut(|o| o.fallback_theme = if now == 2 { egui::Theme::Dark } else { egui::Theme::Light });
+                ctx.request_repaint();
+            }
+            // Look again in a second, even while nothing else moves.
+            ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        }
+    }
+
+    fn color_scheme(bus: &zbus::blocking::Connection) -> Option<u32> {
+        let reply = bus
+            .call_method(Some("org.freedesktop.portal.Desktop"), "/org/freedesktop/portal/desktop", Some("org.freedesktop.portal.Settings"), "ReadOne", &("org.freedesktop.appearance", "color-scheme"))
+            .ok()?;
+        let v: zbus::zvariant::OwnedValue = reply.body().deserialize().ok()?;
+        u32::try_from(&v).ok()
+    }
 
     #[derive(Default)]
     pub struct Top {
@@ -71,7 +118,7 @@ fn main() {
         Box::new(|cc| {
             let mut state = AppState::new(&cc.egui_ctx, gs_core::store::DataDir::default_location());
             state.load();
-            Ok(Box::new(Window(state, #[cfg(target_os = "linux")] Default::default())))
+            Ok(Box::new(Window(state, #[cfg(target_os = "linux")] Default::default(), #[cfg(target_os = "linux")] linux::Scheme::watch())))
         }),
     );
     if let Err(e) = result {
