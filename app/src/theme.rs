@@ -155,11 +155,12 @@ pub fn field_look(ui: &mut egui::Ui) {
 /// Gives the window its fonts, sizes, spacing and both sets of colours.
 pub fn install(ctx: &egui::Context) {
     // The Mac's own font on the Mac; elsewhere Inter, which is close to it and travels inside the app,
-    // so the three versions look alike whatever fonts a machine has.
+    // so the three versions look alike whatever fonts a machine has. The variable face, so the
+    // semibold below is a real weight there too.
     #[cfg(target_os = "macos")]
     let font = std::fs::read("/System/Library/Fonts/SFNS.ttf").ok();
     #[cfg(not(target_os = "macos"))]
-    let font = Some(include_bytes!("../assets/Inter-Regular.ttf").to_vec());
+    let font = Some(include_bytes!("../assets/Inter-Variable.ttf").to_vec());
     let mut fonts = egui::FontDefinitions::default();
     if let Some(bytes) = font {
         fonts.font_data.insert("system".into(), egui::FontData::from_owned(bytes.clone()).into());

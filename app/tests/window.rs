@@ -787,3 +787,35 @@ fn immich_to_icloud_for_windows_names_what_stays_behind() {
     }
     results.unwrap();
 }
+
+/// Windows: the From list (iCloud Photos and Apple Export both there), and the window saying plainly that iCloud for
+/// Windows isn't set up when iCloud Photos is chosen without it. The user folder is a test one.
+#[cfg(windows)]
+#[test]
+fn windows_from_list_and_icloud_not_set_up() {
+    let mut results = egui_kittest::SnapshotResults::default();
+    for (theme, mode) in THEMES {
+        let d = folder(&format!("icloud-missing-{mode}"));
+        let src = d.join("Pictures");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/sample.jpg"), src.join("IMG_0001.jpg")).unwrap();
+        std::env::set_var("USERPROFILE", d.join("profile"));
+        let mut h = window(theme, d.join("data"), move |s| {
+            s.settings.from_folder = Some(src.clone());
+            s.settings.to = DestKind::Photos;
+            s.rescan = true;
+        });
+        wait(&mut h, "the reason iCloud can't be used", |s| matches!(&s.phase, Phase::Idle(Some(e)) if e.contains("iCloud for Windows isn't set up")));
+        away(&mut h);
+        picture(&mut h, &format!("icloud-not-set-up-{mode}"));
+        h.get_by_role_and_label(egui::Role::ComboBox, "Folder").click();
+        h.run_ok();
+        for k in ["iCloud Photos", "Apple Export", "Google Takeout", "Immich"] {
+            shows(&h, k);
+        }
+        away(&mut h);
+        picture(&mut h, &format!("from-list-{mode}"));
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
+}
