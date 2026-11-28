@@ -27,8 +27,8 @@ if [ "${1:-}" = "--install" ]; then
     printf 'Installed %s (%s)\n' "$ID" "$(cat "$ROOT/version.txt")"
 else
     builder --force-clean build "$ID.yml"
-    # `--run` takes no --disable-rofiles-fuse and its own exit status is unreliable, so the check is judged by its words.
-    out="$(flatpak run org.flatpak.Builder --state-dir="$STATE" --run build "$ID.yml" gallery-syncher help 2>&1 || true)"
+    # The built program answers `help` (run as it was built: `flatpak-builder --run` needs FUSE, which fails here).
+    out="$("$ROOT/linux/build/files/bin/gallery-syncher" help 2>&1 || true)"
     printf '%s\n' "$out" | head -1
     printf '%s\n' "$out" | grep -q 'Gallery Syncher moves photos' || { echo "build.sh: the built program didn't start" >&2; exit 1; }
     printf 'Built linux/build (%s)\n' "$(cat "$ROOT/version.txt")"
