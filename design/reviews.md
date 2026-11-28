@@ -1,0 +1,18 @@
+# Design reviews
+
+One line per Designer verdict and per approval by Herbert, newest last, written by
+`~/.agents/library/herberts-preferences/scripts/review-log.py`. The commit is the one the review judged
+(`+changes`: uncommitted work on top of it, committed together with this line).
+
+- 2026-11-28 · main window mockups (design/main-window-*, first-run-*, sign-in-*, sign-in-failed-*, icloud-ready-*, immich-to-google-paused-*, takeout-drive-*) · Herbert APPROVED · @ aebf219 · recorded afterwards from the spec's "mockups approved 2026-11-28"
+- 2026-11-28 · main window as built (app/src/ui.rs, theme.rs) · Designer FAIL, 8 high · round 1 · @ 79d078d · recorded afterwards from the session
+- 2026-11-28 · main window as built (app/src/ui.rs, theme.rs) · Designer FAIL, 2 high · round 2 · @ ef7e3ce · recorded afterwards; fixes since in c4be64e, no round 3 yet
+- 2026-11-28 · small sheet mockups (design/unlock-*, choose-password-*, servers-*, settings-*, about-*, help-*) · Designer FAIL, 1 high · round 2 · @ ef7e3ce+changes · recorded afterwards
+- 2026-11-28 · small sheet mockups · Designer FAIL, 1 high · round 3 · @ eebd4ad+changes · recorded afterwards
+- 2026-11-28 · small sheet mockups · Designer PASS, 0 high · round 4 · @ eebd4ad+changes · recorded afterwards; committed in c28f670; awaiting Herbert's approval
+- 2026-11-28 · app icon (icon/icon.svg) · Designer FAIL, 2 high · round 1 · @ c28f670+changes · recorded afterwards
+- 2026-11-28 · app icon (icon/icon.svg) · Designer FAIL, 2 high · round 2 · @ c28f670+changes · recorded afterwards
+- 2026-11-28 · app icon (icon/icon.svg) · Designer FAIL, 3 high · round 3 · @ c28f670+changes · recorded afterwards
+- 2026-11-28 · app icon (icon/icon.svg, icon-small.svg) · Designer FAIL, 1 high · round 4 · @ c28f670+changes · recorded afterwards
+- 2026-11-28 · app icon (icon/icon.svg, icon-small.svg) · Designer PASS, 0 high · round 5 · @ c28f670+changes · recorded afterwards; its centring hint was then applied in 12fa884
+- 2026-11-28 · app icon as committed (icon/icon.svg @ 12fa884) · Designer PASS, 0 high · round 6 · @ 12fa884 · recorded afterwards; its one low point (the hint measured an invisible ring) undone in 41de331, which restores the round-5 drawing
