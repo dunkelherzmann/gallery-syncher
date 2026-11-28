@@ -22,8 +22,8 @@ findings fnd_1–17).
   Google Takeout, Immich sources). `app/tests/window.rs`: kittest, snapshots in `app/tests/snapshots`
   (`UPDATE_SNAPSHOTS=true` after an approved change), copies in `target/pictures/`; tests set HOME to a test folder.
 - Tests: `scripts/check.sh` (gitleaks, cargo audit, tests, clippy). Live tests (`core/tests/live_*.rs`) use the test
-  server from untracked `scripts/hosts.env`; they skip without it. Never run them on two machines at once: they share
-  the one server, and `live_albums` counts every trip photo on it, so a concurrent run fails it.
+  server from untracked `scripts/hosts.env`; they skip without it. The server keeps every run's uploads, so a live test
+  must not depend on what is (or isn't) already there: `live_albums` picks a year no photo on the server has.
 - Server quirk: with `sidecarData`, don't send the `filename` field (the server checks the sidecar's type against it).
 - Herbert's rule (2026-11-28): the receiving end decides what it already has (Immich's checksum check or its
   "duplicate" answer). Never skip a file from the app's own memory of past sends: that risks false positives.
