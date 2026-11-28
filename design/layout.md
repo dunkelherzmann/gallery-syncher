@@ -30,7 +30,8 @@ beside each PNG). Markers on the pictures match the rows of `references.md`.
 3. **Route row:** From picker · source slot · → · To picker · destination slot.
    - From: Folder, iCloud Photos (Mac) or Apple Export (Linux, Windows), Google Takeout, Immich.
    - Source slot by source: Folder = path + Choose…; Google Takeout = "3 archives" + Choose… (picks several
-     `.zip`/`.tgz` or a folder); Apple Export = path + Choose…; iCloud Photos = the text "Photos library on this
+     `.zip`/`.tgz` or a folder); Apple Export = the chosen part's name, or "N parts", + Choose… (picks the export's `.zip` parts; an unpacked
+     export folder can be dropped on the window); iCloud Photos = the text "Photos library on this
      Mac"; Immich = album picker ("All albums" or the chosen albums, with tick boxes in its menu).
    - Google Takeout's slot starts with a pop-up: **Google Drive** (then the Google account's state and "N archives
      found", e.g. "Signed in · 3 archives found"; "Not signed in" opens Google Account…) or **Files on this

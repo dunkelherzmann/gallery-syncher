@@ -43,7 +43,7 @@ pub fn palette(dark: bool) -> Palette {
 fn gnome(dark: bool) -> Palette {
     let rgb = Color32::from_rgb;
     if dark {
-        Palette { content: rgb(0x1d, 0x1d, 0x20), bar: rgb(0x1d, 0x1d, 0x20), capsule: rgb(0x33, 0x33, 0x36), capsule_on: rgb(0x3e, 0x3e, 0x42), secondary: rgb(0x9f, 0x9f, 0xa1), separator: rgb(0x38, 0x38, 0x3b), danger: rgb(0xff, 0x93, 0x8c), card: rgb(0x26, 0x26, 0x29), hover: rgb(0x2e, 0x2e, 0x32) }
+        Palette { content: rgb(0x1d, 0x1d, 0x20), bar: rgb(0x1d, 0x1d, 0x20), capsule: rgb(0x33, 0x33, 0x36), capsule_on: rgb(0x3e, 0x3e, 0x42), secondary: rgb(0x9f, 0x9f, 0xa1), separator: rgb(0x48, 0x48, 0x4c), danger: rgb(0xff, 0x93, 0x8c), card: rgb(0x26, 0x26, 0x29), hover: rgb(0x2e, 0x2e, 0x32) }
     } else {
         Palette { content: grey(0xff), bar: grey(0xff), capsule: grey(0xec), capsule_on: grey(0xdf), secondary: rgb(0x80, 0x80, 0x84), separator: rgb(0xdb, 0xdb, 0xdc), danger: rgb(0xc0, 0x1c, 0x28), card: grey(0xf7), hover: rgb(0xf0, 0xf0, 0xf1) }
     }
@@ -139,13 +139,13 @@ pub fn install(ctx: &egui::Context) {
     #[cfg(target_os = "macos")]
     let font = std::fs::read("/System/Library/Fonts/SFNS.ttf").ok();
     #[cfg(not(target_os = "macos"))]
-    let font = Some(include_bytes!("../assets/Inter-Regular.ttf").to_vec());
+    let font = Some(include_bytes!("../assets/Inter-Variable.ttf").to_vec());
     let mut fonts = egui::FontDefinitions::default();
     if let Some(bytes) = font {
         fonts.font_data.insert("system".into(), egui::FontData::from_owned(bytes.clone()).into());
         fonts.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "system".into());
-        // The same face at semibold for titles, names and default buttons: SF is a variable font, so its weight is
-        // set rather than read from a second file.
+        // The same face at semibold for titles, names and default buttons: SF and Inter are variable fonts, so the
+        // weight is set rather than read from a second file.
         let tweak = egui::FontTweak { coords: egui::epaint::text::VariationCoords::new([(b"wght", 600.0)]), ..Default::default() };
         fonts.font_data.insert("system-bold".into(), egui::FontData::from_owned(bytes).tweak(tweak).into());
     }

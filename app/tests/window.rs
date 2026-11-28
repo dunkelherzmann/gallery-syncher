@@ -449,6 +449,15 @@ fn apples_export_to_immich_ready() {
         shows(&h, "Ready · 4 to transfer");
         away(&mut h);
         picture(&mut h, &format!("apple-export-ready-{mode}"));
+        // The From and To lists, open: Apple Export in place of iCloud Photos; on Linux no iCloud Photos to send to.
+        for (list, name) in [("Where the photos and videos come from.", "from-list"), ("Where they go. For Immich, the server chosen at the top.", "to-list")] {
+            h.get_by_label(list).click();
+            h.run_ok();
+            away(&mut h);
+            picture(&mut h, &format!("{name}-{mode}"));
+            h.key_press(egui::Key::Escape);
+            h.run_ok();
+        }
         results.extend_harness(&mut h);
     }
     results.unwrap();

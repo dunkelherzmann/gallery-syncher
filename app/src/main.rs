@@ -28,6 +28,7 @@ mod linux {
     pub struct Scheme {
         dark: Arc<std::sync::atomic::AtomicU8>,
         shown: u8,
+        frame: Option<egui::Theme>,
     }
 
     impl Scheme {
@@ -43,7 +44,7 @@ mod linux {
                     std::thread::sleep(std::time::Duration::from_secs(1));
                 }
             });
-            Scheme { dark, shown: 0 }
+            Scheme { dark, shown: 0, frame: None }
         }
 
         pub fn follow(&mut self, ctx: &egui::Context) {
@@ -52,6 +53,15 @@ mod linux {
                 self.shown = now;
                 ctx.options_mut(|o| o.fallback_theme = if now == 2 { egui::Theme::Dark } else { egui::Theme::Light });
                 ctx.request_repaint();
+            }
+            // GNOME's title bar is drawn by the window itself under Wayland: give it the window's own appearance.
+            let theme = ctx.theme();
+            if self.frame != Some(theme) {
+                self.frame = Some(theme);
+                ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(match theme {
+                    egui::Theme::Dark => egui::SystemTheme::Dark,
+                    egui::Theme::Light => egui::SystemTheme::Light,
+                }));
             }
             // Look again in a second, even while nothing else moves.
             ctx.request_repaint_after(std::time::Duration::from_secs(1));

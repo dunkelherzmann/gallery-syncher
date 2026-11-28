@@ -1927,7 +1927,8 @@ fn keys(ui: &egui::Ui, s: &KeyboardShortcut) -> String {
             _ => {}
         }
     }
-    ui.ctx().format_shortcut(s)
+    // Elsewhere the signs GNOME and Windows menus show ("Ctrl+,", "Ctrl+?"), not egui's key names.
+    ui.ctx().format_shortcut(s).replace("Shift+Slash", "?").replace("Comma", ",").replace("Slash", "/")
 }
 
 /// 12,480.
