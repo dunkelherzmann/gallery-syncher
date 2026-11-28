@@ -16,3 +16,4 @@ One line per Designer verdict and per approval by Herbert, newest last, written 
 - 2026-11-28 · app icon (icon/icon.svg, icon-small.svg) · Designer FAIL, 1 high · round 4 · @ c28f670+changes · recorded afterwards
 - 2026-11-28 · app icon (icon/icon.svg, icon-small.svg) · Designer PASS, 0 high · round 5 · @ c28f670+changes · recorded afterwards; its centring hint was then applied in 12fa884
 - 2026-11-28 · app icon as committed (icon/icon.svg @ 12fa884) · Designer PASS, 0 high · round 6 · @ 12fa884 · recorded afterwards; its one low point (the hint measured an invisible ring) undone in 41de331, which restores the round-5 drawing
+- 2026-11-28 · small sheet mockups (design/unlock-*, choose-password-*, servers-*, settings-*, about-*, help-*) · Herbert APPROVED · @ 0213827 · "approve them and keep going"

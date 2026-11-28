@@ -24,8 +24,8 @@ findings fnd_1–17).
 - Tests: `scripts/check.sh` (gitleaks, cargo audit, tests, clippy). Live tests (`core/tests/live_*.rs`) use the test
   server from untracked `scripts/hosts.env`; they skip without it.
 - Server quirk: with `sidecarData`, don't send the `filename` field (the server checks the sidecar's type against it).
-- Waiting on Herbert: how to test PhotoKit (a second macOS user is proposed), the five sheet mockups (unlock,
-  choose password, servers, settings, about, help in `design/`), and the Google Cloud project for Drive and upload.
+- Herbert chose PhotoKit testing: read-only on his library, writes only in a second macOS user ("Gallery Test").
+  The small sheet mockups are approved (design/reviews.md). Waiting on him: the Google Cloud project.
 - Next: PhotoKit (iCloud) both ways, Takeout from Drive, Google Photos upload, the other pairs, `.app` install.
 
 ## Icon
