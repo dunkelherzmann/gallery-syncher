@@ -2,7 +2,7 @@
 //! line; the scan summary; the list bar; the transfer list; the footer; and the sheets. A thin layer over the core:
 //! the reading, hashing and sending run on other threads through `gs_core::transfer`.
 
-use crate::{cli::size, theme, APP_NAME, AUTHOR, TAGLINE, VERSION};
+use crate::{cli::size, theme, APP_NAME, AUTHOR, ICON_PNG, TAGLINE, VERSION};
 use egui::{pos2, vec2, Align, Align2, Button, Color32, FontId, Key, KeyboardShortcut, Layout, Modifiers, RichText, Sense, Stroke};
 use gs_core::immich::{normalise_url, Album, Server};
 use gs_core::route::{self, Place, Summary};
@@ -275,6 +275,12 @@ pub struct AppState {
     pub speed: VecDeque<(Instant, u64)>,
     /// The clock the speed is measured by (the tests hold it still).
     pub clock: fn() -> Instant,
+    /// The app icon for the About sheet, made once.
+    icon: Option<egui::TextureHandle>,
+    /// The version About shows (the tests fix it, as it changes with every commit).
+    pub version: &'static str,
+    /// Put the focus in "Type it again" once (after "The two passwords differ.").
+    pub focus_second: bool,
 }
 
 impl AppState {
@@ -305,6 +311,9 @@ impl AppState {
             runner: None,
             speed: VecDeque::new(),
             clock: Instant::now,
+            icon: None,
+            version: VERSION,
+            focus_second: false,
         }
     }
 
@@ -794,6 +803,15 @@ impl AppState {
         }
     }
 
+    /// Cancel on the Choose an Administrator Password sheet: the new sign-in stays for this run only; nothing is saved.
+    fn keep_for_this_run(&mut self, saved: SavedServer) {
+        let mut secrets = Secrets::default();
+        secrets.save_server(saved);
+        // An empty password: every later save fails quietly, so nothing reaches the disk.
+        self.vault = Some((String::new(), secrets));
+        self.connect_current();
+    }
+
     /// The Administrator Password sheet's OK: opens (or creates) the vault and saves a waiting sign-in.
     fn password_entered(&mut self, creating: bool, password: String, again: String, then: Option<SavedServer>) {
         let retry = |error: &str, then: Option<SavedServer>| Dialog::Password { creating, password: String::new(), again: String::new(), error: Some(error.to_string()), then };
@@ -802,7 +820,9 @@ impl AppState {
             return;
         }
         if creating && password != again {
-            self.dialog = retry("The two passwords differ.", then);
+            // The first field is kept; the second is emptied and takes the focus (design/layout.md).
+            self.dialog = Dialog::Password { creating, password, again: String::new(), error: Some(DIFFER.into()), then };
+            self.focus_second = true;
             return;
         }
         if password.is_empty() {
@@ -822,7 +842,7 @@ impl AppState {
                 self.dialog = Dialog::None;
                 self.connect_current();
             }
-            Err(e) => self.dialog = retry(&e, then),
+            Err(_) => self.dialog = retry(WRONG_PASSWORD, then),
         }
     }
 
@@ -986,7 +1006,7 @@ impl AppState {
             }
             match self.settings.from {
                 SourceKind::Folder => {
-                    path_field(ui, self.settings.from_folder.as_ref(), "No folder chosen", 170.0);
+                    path_field(ui, self.settings.from_folder.as_ref(), "No folder chosen", 170.0, self.dialog == Dialog::None);
                     let b = ui.add_enabled(!running, Button::new("Choose…"));
                     if b.on_hover_text(format!("Choose the folder to read. You can also drop a folder on the window. ({})", key(ui, &OPEN))).clicked() {
                         *command = Some(Command::ChooseSource);
@@ -1041,7 +1061,7 @@ impl AppState {
                 self.route_changed();
             }
             if self.settings.to == DestKind::Folder {
-                path_field(ui, self.settings.to_folder.as_ref(), "No folder chosen", 150.0);
+                path_field(ui, self.settings.to_folder.as_ref(), "No folder chosen", 150.0, self.dialog == Dialog::None);
                 let b = ui.add_enabled(!running, Button::new("Choose…"));
                 if b.on_hover_text(format!("Choose the folder to save into. ({})", key(ui, &OPEN_DEST))).clicked() {
                     *command = Some(Command::ChooseDestination);
@@ -1107,7 +1127,10 @@ impl AppState {
                 ui.painter().text(rect.left_top() + vec2(12.0, 26.0), Align2::LEFT_TOP, &v, FontId::proportional(19.0), ui.visuals().strong_text_color());
                 let text = format!("{label}: {v}");
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
-                response.on_hover_text(hover);
+                // egui stops clicks behind a sheet but not the hover text of hover-only items.
+                if self.dialog == Dialog::None {
+                    response.on_hover_text(hover);
+                }
             }
         });
     }
@@ -1269,20 +1292,23 @@ impl AppState {
                 }
                 let label = format!("{}, {}, {}", item.asset.filename, size(item.asset.size), state_words(&item.status, text, text).0);
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
-                response.on_hover_ui(|ui| {
-                    let mut head = match &item.asset.origin {
-                        gs_core::asset::Origin::File(p) => tilde(p),
-                        _ => item.asset.relative.clone(),
-                    };
-                    if let Some(t) = item.asset.taken {
-                        head.push_str(&format!(" · taken {}", t.format("%-d %b %Y")));
-                    }
-                    ui.label(RichText::new(head).font(theme::bold(13.5)));
-                    ui.label(format!("{}{}", size(item.asset.size), if item.asset.albums.is_empty() { String::new() } else { format!(" · albums: {}", item.asset.albums.join(", ")) }));
-                    if let Status::Failed(why) = &item.status {
-                        ui.label(why);
-                    }
-                });
+                // egui stops clicks behind a sheet but not the hover text of hover-only items.
+                if self.dialog == Dialog::None {
+                    response.on_hover_ui(|ui| {
+                        let mut head = match &item.asset.origin {
+                            gs_core::asset::Origin::File(p) => tilde(p),
+                            _ => item.asset.relative.clone(),
+                        };
+                        if let Some(t) = item.asset.taken {
+                            head.push_str(&format!(" · taken {}", t.format("%-d %b %Y")));
+                        }
+                        ui.label(RichText::new(head).font(theme::bold(13.5)));
+                        ui.label(format!("{}{}", size(item.asset.size), if item.asset.albums.is_empty() { String::new() } else { format!(" · albums: {}", item.asset.albums.join(", ")) }));
+                        if let Status::Failed(why) = &item.status {
+                            ui.label(why);
+                        }
+                    });
+                }
             }
         });
     }
@@ -1423,48 +1449,59 @@ impl AppState {
             Dialog::Password { creating, mut password, mut again, error, then } => {
                 let mut ok = false;
                 let mut cancel = false;
-                let closed = modal(ui, "password", 380.0, |ui| {
-                    ui.heading(if creating { "Choose an Administrator Password" } else { "Unlock Saved Servers" });
-                    ui.add_space(6.0);
-                    ui.label(if creating {
-                        "It locks your saved servers inside the app (never in the Keychain). You type it when the app starts."
-                    } else {
-                        "Type the Administrator Password you chose, to use your saved servers."
-                    });
-                    ui.add_space(10.0);
-                    ui.label("Administrator Password");
+                let filled = !password.is_empty() && (!creating || !again.is_empty());
+                let focus_second = std::mem::take(&mut self.focus_second);
+                let closed = modal(ui, "password", SHEET, |ui| {
+                    sheet_title(ui, if creating { "Choose an Administrator Password" } else { "Unlock Saved Servers" });
+                    grey(ui, if creating { "It locks the sign-ins this app saves. You type it when the app starts." } else { "Type the Administrator Password to use the servers you saved." });
+                    ui.add_space(14.0);
+                    field_label(ui, "Administrator Password");
                     let p = ui.add(egui::TextEdit::singleline(&mut password).password(true).desired_width(f32::INFINITY));
                     p.widget_info(|| egui::WidgetInfo::labeled(egui::Role::PasswordInput, true, "Administrator Password"));
-                    if !p.has_focus() && password.is_empty() && again.is_empty() {
+                    let second_error = error.as_deref() == Some(DIFFER);
+                    if !second_error && password.is_empty() && !p.has_focus() {
                         p.request_focus();
                     }
-                    let mut enter = p.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && !password.is_empty();
+                    let mut enter = p.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && filled;
+                    match (&error, creating) {
+                        (Some(e), _) if !second_error => problem(ui, e),
+                        (_, true) => grey(ui, RULE_8),
+                        _ => {}
+                    }
                     if creating {
-                        ui.add_space(6.0);
-                        ui.label("Type it again");
+                        ui.add_space(10.0);
+                        field_label(ui, "Type it again");
                         let a = ui.add(egui::TextEdit::singleline(&mut again).password(true).desired_width(f32::INFINITY));
                         a.widget_info(|| egui::WidgetInfo::labeled(egui::Role::PasswordInput, true, "Type it again"));
-                        enter = a.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                        if focus_second {
+                            a.request_focus();
+                        }
+                        enter = a.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && filled;
+                        if second_error {
+                            problem(ui, DIFFER);
+                        }
                     }
-                    if let Some(e) = &error {
-                        ui.add_space(4.0);
-                        problem(ui, e);
-                    }
-                    ui.add_space(14.0);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let filled = !password.is_empty() && (!creating || !again.is_empty());
-                        if default_button(ui, if creating { "Save" } else { "Unlock" }, filled).on_hover_text(if creating { "Lock the saved servers with this password." } else { "Open the saved servers." }).clicked() || enter {
+                    buttons_gap(ui);
+                    button_row(ui, |ui| {
+                        let hover = if creating { "Lock the saved servers with this password." } else { "Open the saved servers." };
+                        if default_button(ui, if creating { "Save" } else { "Unlock" }, filled).on_hover_text(hover).on_disabled_hover_text("Type the password first.").clicked() || enter {
                             ok = true;
                         }
-                        let hover = if then.is_some() { "Close without saving the sign-in." } else { "Carry on without the saved servers." };
-                        if ui.add(Button::new("Cancel").min_size(vec2(84.0, 28.0))).on_hover_text(hover).clicked() {
+                        let hover = if creating { "Keep this sign-in for this run only; nothing is saved." } else { "Carry on without the saved servers." };
+                        if ui.add(Button::new("Cancel").min_size(BUTTON)).on_hover_text(hover).clicked() {
                             cancel = true;
                         }
                     });
                 });
+                // A second error keeps the first field; any other empties both (they were emptied when it was made).
                 next = Dialog::Password { creating, password: password.clone(), again: again.clone(), error, then: then.clone() };
                 if cancel || closed {
                     next = Dialog::None;
+                    if let (true, Some(saved)) = (creating, then) {
+                        self.dialog = Dialog::None;
+                        self.keep_for_this_run(saved);
+                        return;
+                    }
                 } else if ok {
                     self.dialog = Dialog::None;
                     self.password_entered(creating, password, again, then);
@@ -1475,10 +1512,10 @@ impl AppState {
                 let mut submit = false;
                 let mut check = false;
                 let mut cancel = false;
-                let closed = modal(ui, "sign-in", 400.0, |ui| {
-                    ui.heading("Sign In to Immich");
-                    ui.add_space(10.0);
-                    ui.label("Server URL");
+                let closed = modal(ui, "sign-in", SHEET, |ui| {
+                    sheet_title(ui, "Sign In to Immich");
+                    ui.add_space(4.0);
+                    field_label(ui, "Server URL");
                     let url = ui.add(egui::TextEdit::singleline(&mut form.url).hint_text("https://photos.example.net").desired_width(f32::INFINITY));
                     url.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Server URL"));
                     if url.lost_focus() && form.url.trim() != form.checked {
@@ -1489,20 +1526,23 @@ impl AppState {
                     }
                     match &form.check {
                         Check::NotYet => {}
-                        Check::Checking => {
-                            ui.label(RichText::new("Checking the server…").color(theme::of(ui).secondary));
-                        }
-                        Check::Found(v) => {
-                            fine(ui, &format!("Server found: Immich {v}"));
-                        }
-                        Check::Failed(e) => problem(ui, e),
+                        Check::Checking => grey(ui, "Checking the server…"),
+                        Check::Found(v) => fine(ui, &format!("Server found: Immich {v}")),
+                        // The plain sentence in the sheet; the network's own detail in its hover text.
+                        Check::Failed(e) => match e.split_once(" (") {
+                            Some((plain, detail)) => {
+                                let r = ui.scope(|ui| problem(ui, &format!("{plain}."))).response;
+                                r.on_hover_text(detail.trim_end_matches(['.', ')']));
+                            }
+                            None => problem(ui, e),
+                        },
                     }
-                    ui.add_space(6.0);
-                    ui.label("Email");
+                    ui.add_space(10.0);
+                    field_label(ui, "Email");
                     let email = ui.add(egui::TextEdit::singleline(&mut form.email).hint_text("name@example.net").desired_width(f32::INFINITY));
                     email.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Email"));
-                    ui.add_space(6.0);
-                    ui.label("Password");
+                    ui.add_space(10.0);
+                    field_label(ui, "Password");
                     let pw = ui.add(egui::TextEdit::singleline(&mut form.password).password(true).desired_width(f32::INFINITY));
                     pw.widget_info(|| egui::WidgetInfo::labeled(egui::Role::PasswordInput, true, "Password"));
                     if pw.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
@@ -1511,28 +1551,28 @@ impl AppState {
                     if let Some(e) = &form.error {
                         problem(ui, e);
                     }
-                    ui.add_space(6.0);
-                    ui.label("Name");
+                    ui.add_space(10.0);
+                    field_label(ui, "Name");
                     let name = ui.add(egui::TextEdit::singleline(&mut form.name).hint_text("Filled from the server’s address").desired_width(f32::INFINITY));
                     name.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Name"));
                     name.on_hover_text("The name the server is listed under in the app.");
-                    ui.add_space(8.0);
+                    ui.add_space(12.0);
                     let trust = ui.checkbox(&mut form.trust, "Trust this server’s self-signed certificate");
                     if trust.changed() {
                         check = true;
                     }
                     trust.on_hover_text("Accept this server’s own certificate. Only do this for a server you run yourself.");
                     if form.trust {
-                        ui.label(RichText::new("Anyone between you and this server could read what is sent. Use it only on your own network.").color(theme::of(ui).secondary).small());
+                        grey(ui, "Anyone between you and this server could read what is sent. Use it only on your own network.");
                     }
-                    ui.add_space(14.0);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    buttons_gap(ui);
+                    button_row(ui, |ui| {
                         let ready = !form.busy && !form.url.trim().is_empty() && !form.email.trim().is_empty() && !form.password.is_empty();
                         let label = if form.busy { "Signing In…" } else { "Sign In" };
                         if default_button(ui, label, ready).on_hover_text("Check the password and save this server.").on_disabled_hover_text("Fill in the address, email and password first.").clicked() {
                             submit = true;
                         }
-                        if ui.add(Button::new("Cancel").min_size(vec2(84.0, 28.0))).on_hover_text("Close without saving.").clicked() {
+                        if ui.add(Button::new("Cancel").min_size(BUTTON)).on_hover_text("Close without saving.").clicked() {
                             cancel = true;
                         }
                     });
@@ -1549,47 +1589,79 @@ impl AppState {
                 }
             }
             Dialog::Servers => {
-                let servers: Vec<SavedServer> = self.vault.as_ref().map(|(_, s)| s.servers.clone()).unwrap_or_default();
+                let mut servers: Vec<SavedServer> = self.vault.as_ref().map(|(_, s)| s.servers.clone()).unwrap_or_default();
                 let current = self.vault.as_ref().and_then(|(_, s)| s.current.clone());
+                // The server in use first, then the others as saved.
+                servers.sort_by_key(|s| current.as_deref() != Some(s.name.as_str()));
                 let locked = self.server_state == ServerState::Locked;
                 let running = self.running();
-                let closed = modal(ui, "servers", 460.0, |ui| {
-                    ui.heading("Servers");
-                    ui.add_space(8.0);
-                    if locked {
-                        ui.label("Your saved servers are locked.");
-                        if ui.button("Unlock…").on_hover_text("Type the Administrator Password.").clicked() {
-                            *command = Some(Command::Unlock);
+                let palette = theme::of(ui);
+                let closed = modal(ui, "servers", SERVERS_SHEET, |ui| {
+                    sheet_title(ui, "Servers");
+                    ui.add_space(4.0);
+                    let list = egui::Frame::new().fill(palette.content).stroke(Stroke::new(1.0, palette.separator)).corner_radius(8.0).inner_margin(egui::Margin::symmetric(14, 4));
+                    list.show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        if locked {
+                            ui.add_space(10.0);
+                            ui.label("Your saved servers are locked.");
+                            if ui.button("Unlock Saved Servers…").on_hover_text("Type the Administrator Password.").clicked() {
+                                *command = Some(Command::Unlock);
+                            }
+                            ui.add_space(10.0);
+                        } else if servers.is_empty() {
+                            ui.add_space(22.0);
+                            ui.vertical_centered(|ui| {
+                                ui.label(RichText::new("No saved servers yet.").font(theme::bold(13.5)).color(ui.visuals().strong_text_color()));
+                                grey(ui, "Sign in to an Immich server and it is kept here.");
+                            });
+                            ui.add_space(22.0);
                         }
-                    } else if servers.is_empty() {
-                        ui.label(RichText::new("No saved servers yet.").color(theme::of(ui).secondary));
-                    }
-                    for s in &servers {
-                        ui.horizontal(|ui| {
+                        for (n, s) in servers.iter().enumerate() {
+                            if n > 0 {
+                                let r = ui.available_rect_before_wrap();
+                                ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0, palette.separator));
+                            }
                             let on = current.as_deref() == Some(s.name.as_str());
-                            ui.vertical(|ui| {
-                                ui.label(RichText::new(&s.name).strong());
-                                ui.label(RichText::new(format!("{} · {}", s.url, s.email)).color(theme::of(ui).secondary).small());
-                            });
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.add_enabled(!running, Button::new("Sign Out")).on_hover_text(format!("Sign out of {} and forget it.", s.name)).clicked() {
-                                    *command = Some(Command::SignOut(s.name.clone()));
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                let (dot, _) = ui.allocate_exact_size(vec2(14.0, 18.0), Sense::hover());
+                                if on {
+                                    ui.painter().circle_filled(dot.center(), 4.5, ui.visuals().strong_text_color());
                                 }
-                                if ui.add_enabled(!on && !running, Button::new(if on { "In Use" } else { "Use" })).on_hover_text(format!("Use {}.", s.name)).clicked() {
-                                    *command = Some(Command::UseServer(s.name.clone()));
-                                }
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                    ui.horizontal(|ui| {
+                                        ui.label(RichText::new(&s.name).font(theme::bold(13.5)));
+                                        if on {
+                                            ui.label(RichText::new("In use").color(palette.secondary));
+                                        }
+                                    });
+                                    grey(ui, &format!("{} · {}", s.url, s.email));
+                                });
+                                button_row(ui, |ui| {
+                                    if ui.add_enabled(!running, Button::new("Sign Out").min_size(BUTTON)).on_hover_text("Sign out on this server and forget its sign-in.").clicked() {
+                                        *command = Some(Command::SignOut(s.name.clone()));
+                                    }
+                                    let hover = if on { "This server is in use." } else { "Use this server for transfers." };
+                                    if ui.add_enabled(!on && !running, Button::new("Use").min_size(BUTTON)).on_hover_text(hover).on_disabled_hover_text(hover).clicked() {
+                                        *command = Some(Command::UseServer(s.name.clone()));
+                                    }
+                                });
                             });
-                        });
-                        ui.separator();
-                    }
-                    ui.add_space(10.0);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if default_button(ui, "Done", true).on_hover_text("Close.").clicked() {
-                            next = Dialog::None;
+                            ui.add_space(4.0);
                         }
-                        if ui.add_enabled(!running, Button::new("Sign In…").min_size(vec2(84.0, 28.0))).on_hover_text("Add an Immich server.").clicked() {
+                    });
+                    buttons_gap(ui);
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(!running, Button::new("Sign In…").min_size(BUTTON)).on_hover_text("Add an Immich server: its address, your email and password.").clicked() {
                             *command = Some(Command::SignIn);
                         }
+                        button_row(ui, |ui| {
+                            if default_button(ui, "Done", true).on_hover_text("Close.").clicked() {
+                                next = Dialog::None;
+                            }
+                        });
                     });
                 });
                 if closed {
@@ -1598,21 +1670,23 @@ impl AppState {
             }
             Dialog::Settings => {
                 let mut appearance = self.settings.appearance;
-                let root = self.data.root.display().to_string();
-                let closed = modal(ui, "settings", 420.0, |ui| {
-                    ui.heading("Settings");
-                    ui.add_space(10.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Appearance");
-                        for (a, word) in [(Appearance::System, "As the System"), (Appearance::Light, "Light"), (Appearance::Dark, "Dark")] {
-                            ui.radio_value(&mut appearance, a, word).on_hover_text("Light or dark, or the same as the system; the app remembers it.");
-                        }
-                    });
-                    ui.add_space(8.0);
-                    ui.label(RichText::new(format!("The app keeps its data in {root}.")).color(theme::of(ui).secondary).small());
-                    ui.add_space(14.0);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if default_button(ui, "Done", true).on_hover_text("Close.").clicked() {
+                let root = tilde(&self.data.root);
+                let closed = modal(ui, "settings", SHEET, |ui| {
+                    sheet_title(ui, "Settings");
+                    ui.add_space(4.0);
+                    field_label(ui, "Appearance");
+                    let options = [(Appearance::System, "As the System"), (Appearance::Light, "Light"), (Appearance::Dark, "Dark")];
+                    let chosen = options.iter().position(|(a, _)| *a == appearance).unwrap_or(0);
+                    if let Some(i) = segments(ui, &options.map(|(_, w)| w), chosen, "Light or dark, or the same as the system; the app remembers it.") {
+                        appearance = options[i].0;
+                    }
+                    ui.add_space(16.0);
+                    field_label(ui, "Data");
+                    ui.label(&root).on_hover_text(self.data.root.display().to_string());
+                    grey(ui, "Saved servers, the record of past transfers, these settings.");
+                    buttons_gap(ui);
+                    button_row(ui, |ui| {
+                        if default_button(ui, "Done", true).on_hover_text("Close. Changes apply at once.").clicked() {
                             next = Dialog::None;
                         }
                     });
@@ -1625,15 +1699,31 @@ impl AppState {
                 }
             }
             Dialog::About => {
-                let closed = modal(ui, "about", 380.0, |ui| {
+                let icon = self.icon.get_or_insert_with(|| {
+                    let rgba = eframe::icon_data::from_png_bytes(ICON_PNG).ok();
+                    let image = match rgba {
+                        Some(i) => egui::ColorImage::from_rgba_unmultiplied([i.width as usize, i.height as usize], &i.rgba),
+                        None => egui::ColorImage::new([1, 1], vec![Color32::TRANSPARENT]),
+                    };
+                    ui.ctx().load_texture("app-icon", image, egui::TextureOptions::LINEAR)
+                });
+                let icon = icon.clone();
+                let self_version = self.version;
+                let closed = modal(ui, "about", SHEET, |ui| {
                     ui.vertical_centered(|ui| {
-                        ui.heading(APP_NAME);
-                        ui.label(RichText::new(format!("Version {VERSION}")).color(theme::of(ui).secondary));
+                        ui.add_space(4.0);
+                        ui.add(egui::Image::new((icon.id(), vec2(64.0, 64.0))).alt_text("Gallery Syncher’s icon"));
                         ui.add_space(8.0);
-                        ui.label(TAGLINE);
-                        ui.add_space(8.0);
-                        ui.label(RichText::new(format!("By {AUTHOR}. A testing app, provided as is.")).color(theme::of(ui).secondary).small());
-                        ui.add_space(12.0);
+                        ui.label(RichText::new(APP_NAME).font(theme::bold(17.0)).color(ui.visuals().strong_text_color()));
+                        grey(ui, &format!("Version {}", self_version));
+                        ui.add_space(10.0);
+                        ui.scope(|ui| {
+                            ui.set_max_width(380.0);
+                            ui.add(egui::Label::new(TAGLINE).wrap());
+                        });
+                        ui.add_space(10.0);
+                        grey(ui, &format!("By {AUTHOR}. A testing app, provided as is."));
+                        buttons_gap(ui);
                         if default_button(ui, "Done", true).on_hover_text("Close.").clicked() {
                             next = Dialog::None;
                         }
@@ -1644,22 +1734,32 @@ impl AppState {
                 }
             }
             Dialog::Help => {
-                let closed = modal(ui, "help", 460.0, |ui| {
-                    ui.heading(format!("{APP_NAME} Help"));
-                    ui.add_space(8.0);
-                    for line in [
-                        "1. Sign in to your Immich server with the picker at the top left (Sign In…).",
-                        "2. Choose where the photos and videos come from (From) and where they go (To). You can also drop a folder on the window.",
-                        "3. The app reads the source and asks the destination what it already has. The figures show what will be transferred.",
-                        "4. Untick any file you want to leave out, then press Start. Pause lets the files in progress finish; Cancel stops without leaving anything half-made.",
-                        "5. Failed files keep their reason; hover over one to read it, and Retry Failed tries them again.",
-                        "Files are never changed or re-encoded, and nothing is ever deleted from the source or the destination.",
-                    ] {
-                        ui.label(line);
-                        ui.add_space(3.0);
+                let closed = modal(ui, "help", SHEET, |ui| {
+                    sheet_title(ui, &format!("{APP_NAME} Help"));
+                    for (n, line) in [
+                        "Sign in to your Immich server with the picker at the top left.",
+                        "Choose From and To, or drop a folder on the window.",
+                        "The figures show what will be transferred, and what the destination already has.",
+                        "Untick files you want to skip, then Start. Pause lets the files in progress finish; Cancel stops after them.",
+                        "Hover over a failed file to see why; Retry Failed tries every failed file again.",
+                    ]
+                    .iter()
+                    .enumerate()
+                    {
+                        ui.add_space(8.0);
+                        ui.horizontal_top(|ui| {
+                            let (r, _) = ui.allocate_exact_size(vec2(22.0, 18.0), Sense::hover());
+                            let palette = theme::of(ui);
+                            ui.painter().circle(r.center(), 10.5, palette.content, Stroke::new(1.0, palette.separator), );
+                            ui.painter().text(r.center(), Align2::CENTER_CENTER, (n + 1).to_string(), theme::bold(12.0), ui.visuals().strong_text_color());
+                            ui.add_space(6.0);
+                            ui.add(egui::Label::new(*line).wrap());
+                        });
                     }
-                    ui.add_space(10.0);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_space(12.0);
+                    notice_line(ui, "Your files are only ever copied: never changed or deleted, here or at the destination.");
+                    buttons_gap(ui);
+                    button_row(ui, |ui| {
                         if default_button(ui, "Done", true).on_hover_text("Close.").clicked() {
                             next = Dialog::None;
                         }
@@ -1671,13 +1771,12 @@ impl AppState {
             }
             Dialog::Restore(file) => {
                 let mut go = false;
-                let closed = modal(ui, "restore", 420.0, |ui| {
-                    ui.heading("Restore App Data?");
-                    ui.add_space(8.0);
+                let closed = modal(ui, "restore", SHEET, |ui| {
+                    sheet_title(ui, "Restore App Data?");
                     ui.label(format!("The saved servers and the record of past transfers will be replaced by the ones in {}. The saved servers then open with the Administrator Password they were locked with.", file.display()));
-                    ui.add_space(14.0);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(Button::new("Restore").min_size(vec2(84.0, 28.0))).on_hover_text("Replace the app’s data with the backup.").clicked() {
+                    buttons_gap(ui);
+                    button_row(ui, |ui| {
+                        if ui.add(Button::new("Restore").min_size(BUTTON)).on_hover_text("Replace the app’s data with the backup.").clicked() {
                             go = true;
                         }
                         if default_button(ui, "Cancel", true).on_hover_text("Keep the app’s data as it is.").clicked() {
@@ -1701,12 +1800,11 @@ impl AppState {
                 }
             }
             Dialog::Message(title, text) => {
-                let closed = modal(ui, "message", 400.0, |ui| {
-                    ui.heading(&title);
-                    ui.add_space(8.0);
+                let closed = modal(ui, "message", SHEET, |ui| {
+                    sheet_title(ui, &title);
                     ui.label(&text);
-                    ui.add_space(14.0);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    buttons_gap(ui);
+                    button_row(ui, |ui| {
                         if default_button(ui, "OK", true).on_hover_text("Close.").clicked() {
                             next = Dialog::None;
                         }
@@ -1893,7 +1991,8 @@ pub fn tilde(p: &std::path::Path) -> String {
 }
 
 /// A folder path shown like a field, `~` for the home folder.
-fn path_field(ui: &mut egui::Ui, path: Option<&PathBuf>, empty: &str, width: f32) {
+/// `hint`: show the full path on hover (not while a sheet is open: egui lets hover texts through a sheet).
+fn path_field(ui: &mut egui::Ui, path: Option<&PathBuf>, empty: &str, width: f32, hint: bool) {
     let palette = theme::of(ui);
     let (text, colour) = match path {
         Some(p) => (tilde(p), ui.visuals().text_color()),
@@ -1907,41 +2006,110 @@ fn path_field(ui: &mut egui::Ui, path: Option<&PathBuf>, empty: &str, width: f32
     ui.painter().galley(pos2(rect.left() + 8.0, rect.center().y - g.size().y / 2.0), g, colour);
     let full = path.map(|p| p.display().to_string()).unwrap_or_else(|| empty.to_string());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
-    response.on_hover_text(full);
+    if hint {
+        response.on_hover_text(full);
+    }
 }
 
 fn notice_line(ui: &mut egui::Ui, text: &str) {
     let palette = theme::of(ui);
     egui::Frame::new().stroke(Stroke::new(1.0, palette.separator)).corner_radius(6.0).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+        ui.horizontal_top(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
             let c = r.center();
             let s = Stroke::new(1.2, palette.secondary);
             ui.painter().circle_stroke(c, 6.5, s);
             ui.painter().line_segment([c + vec2(0.0, -0.5), c + vec2(0.0, 3.5)], s);
             ui.painter().circle_filled(c + vec2(0.0, -3.0), 0.8, palette.secondary);
-            ui.label(RichText::new(text).color(palette.secondary));
+            ui.add(egui::Label::new(RichText::new(text).color(palette.secondary)).wrap());
         });
     });
 }
 
 /// A line under a field saying what went wrong, with an exclamation mark.
 fn problem(ui: &mut egui::Ui, text: &str) {
-    ui.horizontal(|ui| {
-        let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+    ui.horizontal_top(|ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
         state_icon(ui, r.center(), &Status::Failed(String::new()));
-        ui.label(text);
+        ui.add(egui::Label::new(text).wrap());
     });
 }
 
 /// A line under a field saying a check passed, with a filled tick.
 fn fine(ui: &mut egui::Ui, text: &str) {
-    ui.horizontal(|ui| {
-        let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+    ui.horizontal_top(|ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
         state_icon(ui, r.center(), &Status::Done);
-        ui.label(RichText::new(text).color(theme::of(ui).secondary));
+        ui.add(egui::Label::new(RichText::new(text).color(theme::of(ui).secondary)).wrap());
     });
+}
+
+/// Sheet widths (design/layout.md, "Small sheets"): every sheet is the Sign In sheet's width, Servers… is wider.
+const SHEET: f32 = 470.0;
+const SERVERS_SHEET: f32 = 600.0;
+const BUTTON: egui::Vec2 = vec2(84.0, 28.0);
+const WRONG_PASSWORD: &str = "Wrong Administrator Password.";
+const DIFFER: &str = "The two passwords differ.";
+const RULE_8: &str = "Use at least 8 characters.";
+
+/// A sheet's title, at the top left.
+fn sheet_title(ui: &mut egui::Ui, text: &str) {
+    ui.label(RichText::new(text).font(theme::bold(17.0)).color(ui.visuals().strong_text_color()));
+    ui.add_space(6.0);
+}
+
+/// A field's label, above it, in the secondary grey.
+fn field_label(ui: &mut egui::Ui, text: &str) {
+    ui.label(RichText::new(text).color(theme::of(ui).secondary));
+}
+
+/// A line of secondary text.
+fn grey(ui: &mut egui::Ui, text: &str) {
+    ui.add(egui::Label::new(RichText::new(text).color(theme::of(ui).secondary)).wrap());
+}
+
+/// The one gap above a sheet's buttons: 32 pt from the last line (with the spacing egui adds itself).
+fn buttons_gap(ui: &mut egui::Ui) {
+    ui.add_space(32.0 - ui.spacing().item_spacing.y);
+}
+
+/// A segmented control: the chosen segment raised, as the list's state filter. Returns the segment clicked.
+fn segments(ui: &mut egui::Ui, labels: &[&str], chosen: usize, hover: &str) -> Option<usize> {
+    let palette = theme::of(ui);
+    let mut clicked = None;
+    let frame = egui::Frame::new().fill(palette.card).stroke(Stroke::new(1.0, palette.separator)).corner_radius(7.0).inner_margin(2.0);
+    frame.show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            for (i, label) in labels.iter().enumerate() {
+                let on = i == chosen;
+                let font = if on { theme::bold(13.5) } else { FontId::proportional(13.5) };
+                let galley = ui.painter().layout_no_wrap(label.to_string(), font.clone(), ui.visuals().text_color());
+                let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 30.0, 26.0), Sense::click());
+                if on {
+                    ui.painter().rect(rect, 5.0, palette.content, Stroke::new(1.0, palette.separator), egui::StrokeKind::Inside);
+                } else if response.hovered() {
+                    ui.painter().rect_filled(rect, 5.0, palette.capsule);
+                } else if i > 0 && i - 1 != chosen {
+                    ui.painter().vline(rect.left(), rect.y_range().shrink(6.0), Stroke::new(1.0, palette.separator));
+                }
+                let colour = if on { ui.visuals().strong_text_color() } else { ui.visuals().text_color() };
+                ui.painter().text(rect.center(), Align2::CENTER_CENTER, *label, font, colour);
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, *label));
+                if response.on_hover_text(hover).clicked() {
+                    clicked = Some(i);
+                }
+            }
+        });
+    });
+    clicked
+}
+
+/// A sheet's button row, right to left. Its height is the buttons' own: a plain right-to-left layout takes all the
+/// height left, which inside a sheet is last frame's, so the sheet would never shrink.
+fn button_row(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), BUTTON.y), Layout::right_to_left(Align::Center), add);
 }
 
 /// The sheet's default button: filled with the text colour.
@@ -1961,7 +2129,13 @@ fn modal(ui: &mut egui::Ui, id: &'static str, width: f32, add: impl FnOnce(&mut 
         .area(area)
         .frame(frame)
         .show(ui.ctx(), |ui| {
-            ui.set_width(width);
+            // `width` is the whole sheet's, as the mockups measure it; the content is that less the margins.
+            ui.set_width(width - 44.0);
+            ui.set_max_width(width - 44.0);
+            // A focused field's ring: the theme's selection stroke is white, invisible on a light sheet.
+            if !ui.visuals().dark_mode {
+                ui.visuals_mut().selection.stroke = Stroke::new(1.5, Color32::from_gray(0x8a));
+            }
             add(ui);
         })
         .should_close()

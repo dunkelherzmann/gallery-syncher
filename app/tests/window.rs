@@ -3,7 +3,7 @@
 //! change). Copies also go to `target/pictures/` for a look. Every test keeps its data in a folder of its own, never
 //! in the app's real one. The live test uses the throwaway test server from `scripts/hosts.env`.
 
-use egui_kittest::{kittest::Queryable, Harness};
+use egui_kittest::{kittest::NodeT, kittest::Queryable, Harness};
 use gallery_syncher::ui::{AppState, Check, Command, DestKind, Dialog, Phase, ServerState, SourceKind, Work};
 use gs_core::asset::{Asset, Kind, Origin};
 use gs_core::store::{DataDir, SavedServer, Secrets};
@@ -107,6 +107,12 @@ fn hover_row(h: &mut H<'_>, label: &str) {
     let r = h.get_by_label_contains(label).rect();
     h.hover_at(egui::pos2(r.center().x, r.bottom() - 4.0));
     h.run_steps(50);
+}
+
+/// Takes the pointer off the window, for pictures that aren't about hovering.
+fn away(h: &mut H<'_>) {
+    h.event(egui::Event::PointerGone);
+    h.run_ok();
 }
 
 /// Focuses a field, then types into it.
@@ -390,6 +396,7 @@ fn the_sign_in_sheet_and_the_unlock_sheet() {
         assert!(matches!(st(&h).dialog, Dialog::SignIn(_)));
         shows(&h, "Sign In to Immich");
         type_into(&mut h, egui::Role::TextInput, "Server URL", "https://photos.family.lan");
+        away(&mut h);
         picture(&mut h, &format!("sign-in-{mode}"));
         // Nothing answers at the address: the line under it says so.
         if let Dialog::SignIn(f) = &mut st_mut(&mut h).dialog {
@@ -398,6 +405,7 @@ fn the_sign_in_sheet_and_the_unlock_sheet() {
         h.get_by_role_and_label(egui::Role::TextInput, "Email").focus();
         h.run_ok();
         wait(&mut h, "the server check", |s| matches!(&s.dialog, Dialog::SignIn(f) if matches!(f.check, Check::Failed(_))));
+        away(&mut h);
         picture(&mut h, &format!("sign-in-failed-{mode}"));
         // The sheet's Cancel is drawn after the footer's.
         h.get_all_by_label("Cancel").last().unwrap().click();
@@ -418,7 +426,8 @@ fn the_sign_in_sheet_and_the_unlock_sheet() {
         h.run_ok();
         h.get_by_label("Unlock").click();
         h.run_ok();
-        shows(&h, "Wrong Administrator Password, or the vault is damaged.");
+        shows(&h, "Wrong Administrator Password.");
+        away(&mut h);
         picture(&mut h, &format!("unlock-{mode}"));
         st_mut(&mut h).dialog = Dialog::Password { creating: false, password: "admin pw".into(), again: String::new(), error: None, then: None };
         h.run_ok();
@@ -430,6 +439,107 @@ fn the_sign_in_sheet_and_the_unlock_sheet() {
         results.extend_harness(&mut h);
     }
     results.unwrap();
+}
+
+fn saved(name: &str, url: &str, email: &str) -> SavedServer {
+    SavedServer { name: name.into(), url: url.into(), email: email.into(), token: "t".into(), trust_self_signed: false }
+}
+
+/// The small sheets as Herbert approved them (design/unlock-*, choose-password-*, servers-*, settings-*, about-*,
+/// help-*), each in both appearances.
+#[test]
+fn the_small_sheets_match_their_mockups() {
+    let mut results = egui_kittest::SnapshotResults::default();
+    for (theme, mode) in THEMES {
+        let d = folder(&format!("small-sheets-{mode}"));
+        let mut h = window(theme, d.join("data"), |s| {
+            let mut secrets = Secrets::default();
+            secrets.save_server(saved("Family server", "https://photos.family.lan", "name@example.net"));
+            secrets.save_server(saved("Test server", "http://192.168.1.40:2283", "test@example.net"));
+            secrets.save_server(saved("Home server", "https://photos.home.lan", "name@example.net"));
+            s.vault = Some(("admin pw".into(), secrets));
+            s.server_state = ServerState::SignedIn("Home server".into());
+            s.rescan = false;
+            s.version = "0.1.12";
+        });
+        h.run_ok();
+        // Choose an Administrator Password: Save dimmed until both fields are filled, the rule under the first.
+        st_mut(&mut h).dialog = Dialog::Password { creating: true, password: String::new(), again: String::new(), error: None, then: None };
+        h.run_ok();
+        shows(&h, "Use at least 8 characters.");
+        assert!(h.get_by_label("Save").accesskit_node().is_disabled(), "Save dimmed while empty");
+        away(&mut h);
+        picture(&mut h, &format!("choose-password-{mode}"));
+        // The two passwords differ: the line under the second field.
+        st_mut(&mut h).dialog = Dialog::Password { creating: true, password: "correct horse".into(), again: String::new(), error: Some("The two passwords differ.".into()), then: None };
+        st_mut(&mut h).focus_second = true;
+        h.run_ok();
+        shows(&h, "The two passwords differ.");
+        away(&mut h);
+        picture(&mut h, &format!("choose-password-error-{mode}"));
+        // Both fields filled: Save is the default button.
+        st_mut(&mut h).dialog = Dialog::Password { creating: true, password: "correct horse".into(), again: "correct horse".into(), error: None, then: None };
+        h.run_ok();
+        assert!(!h.get_by_label("Save").accesskit_node().is_disabled());
+        away(&mut h);
+        picture(&mut h, &format!("choose-password-filled-{mode}"));
+        // Servers: the one in use marked, Use dimmed on it; Sign Out's hover text.
+        st_mut(&mut h).dialog = Dialog::Servers;
+        h.run_ok();
+        shows(&h, "In use");
+        let r = h.get_all_by_label("Sign Out").nth(1).unwrap().rect();
+        h.hover_at(r.right_bottom() - egui::vec2(3.0, 3.0));
+        h.run_steps(50);
+        picture(&mut h, &format!("servers-{mode}"));
+        // Settings, About, Help.
+        st_mut(&mut h).dialog = Dialog::Settings;
+        h.run_ok();
+        shows(&h, "As the System");
+        shows(&h, "Saved servers, the record of past transfers, these settings.");
+        away(&mut h);
+        picture(&mut h, &format!("settings-{mode}"));
+        st_mut(&mut h).dialog = Dialog::About;
+        h.run_ok();
+        shows(&h, "Gallery Syncher’s icon");
+        away(&mut h);
+        picture(&mut h, &format!("about-{mode}"));
+        st_mut(&mut h).dialog = Dialog::Help;
+        h.run_ok();
+        shows(&h, "Your files are only ever copied: never changed or deleted, here or at the destination.");
+        away(&mut h);
+        picture(&mut h, &format!("help-{mode}"));
+        // Servers with none saved.
+        st_mut(&mut h).vault = Some(("admin pw".into(), Secrets::default()));
+        st_mut(&mut h).server_state = ServerState::NoServer;
+        st_mut(&mut h).dialog = Dialog::Servers;
+        h.run_ok();
+        shows(&h, "No saved servers yet.");
+        away(&mut h);
+        picture(&mut h, &format!("servers-empty-{mode}"));
+        // Last, as it changes the appearance: a segment in Settings sets it.
+        st_mut(&mut h).dialog = Dialog::Settings;
+        h.run_ok();
+        h.get_by_label("Dark").click();
+        h.run_ok();
+        assert_eq!(st(&h).settings.appearance, gallery_syncher::ui::Appearance::Dark);
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
+}
+
+#[test]
+fn cancelling_the_new_password_keeps_the_sign_in_for_this_run_only() {
+    let d = folder("keep-for-run");
+    let mut h = window(egui::Theme::Light, d.join("data"), |s| s.rescan = false);
+    h.run_ok();
+    let then = Some(saved("Home server", "http://127.0.0.1:9", "a@b.c"));
+    st_mut(&mut h).dialog = Dialog::Password { creating: true, password: String::new(), again: String::new(), error: None, then };
+    h.run_ok();
+    h.get_all_by_label("Cancel").last().unwrap().click();
+    h.run_ok();
+    assert_eq!(st(&h).dialog, Dialog::None);
+    assert_eq!(st(&h).vault.as_ref().unwrap().1.current().unwrap().name, "Home server", "kept for this run");
+    assert!(!d.join("data/vault.bin").exists(), "nothing saved");
 }
 
 fn test_server() -> Option<(String, String, String)> {
@@ -500,4 +610,37 @@ fn live_sign_in_and_upload_a_folder_through_the_window() {
     // The vault holds the sign-in, locked.
     assert_eq!(DataDir { root: d.join("data") }.open("admin pw").unwrap().current().unwrap().name, "Test server");
     }
+}
+
+#[test]
+fn a_sheet_keeps_the_pointer_from_the_window_behind_it() {
+    let d = folder("sheet-blocks");
+    let mut h = window(egui::Theme::Light, d, |s| s.rescan = false);
+    h.run_ok();
+    let pin = h.get_by_label("Keep on Top").rect().center();
+    let card = h.get_by_label("Already there: —").rect().center();
+    st_mut(&mut h).dialog = Dialog::Help;
+    h.run_ok();
+    // A real pointer click (not an accessibility action), with press and release in frames of their own.
+    h.hover_at(pin);
+    h.run_ok();
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: pin, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+        h.step();
+    }
+    h.run_ok();
+    assert!(!st(&h).settings.keep_on_top, "a click on the backdrop doesn't reach the pin");
+    assert_eq!(st(&h).dialog, Dialog::None, "it closes the sheet instead");
+    st_mut(&mut h).dialog = Dialog::Help;
+    h.run_ok();
+    h.hover_at(card);
+    h.run_steps(50);
+    assert!(h.query_by_label("Files the destination already has; they are skipped.").is_none(), "no hover text from behind the sheet");
+    h.hover_at(pin);
+    h.run_steps(50);
+    assert!(h.query_by_label_contains("Keep this window above other windows").is_none(), "nor from a button behind it");
+    let field = h.get_by_label("No folder chosen").rect().center();
+    h.hover_at(field);
+    h.run_steps(50);
+    assert_eq!(h.query_all_by_label("No folder chosen").count(), 1, "nor from a path field behind it");
 }
