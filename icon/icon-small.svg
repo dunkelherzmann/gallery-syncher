@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Gallery Syncher at 16 and 32 px: the photo alone, every edge on the 64-unit grid (whole pixels at 16 px).
+       The badge of icon.svg can't be drawn this small. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#2F8CF0"/>
+  <rect x="256" y="320" width="512" height="384" rx="64" fill="#FFFFFF"/>
+  <rect x="640" y="384" width="64" height="64" fill="#2F8CF0"/>
+  <path d="M320 640 L448 448 L576 640 Z" fill="#2F8CF0"/>
+</svg>

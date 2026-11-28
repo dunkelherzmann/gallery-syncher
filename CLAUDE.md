@@ -27,3 +27,8 @@ findings fnd_1–17).
 - Waiting on Herbert: how to test PhotoKit (a second macOS user is proposed), the five sheet mockups (unlock,
   choose password, servers, settings, about, help in `design/`), and the Google Cloud project for Drive and upload.
 - Next: PhotoKit (iCloud) both ways, Takeout from Drive, Google Photos upload, the other pairs, `.app` install.
+
+## Icon
+- `icon/icon.svg` (64 px and up) and `icon/icon-small.svg` (16 and 32 px) are the sources; `icon/make.sh` draws
+  `app/assets/icon-*.png` from them and `macos/scripts/build.sh` builds the `.icns`. Edit the SVGs, never the PNGs.
+  Style: Herbert's icon references (`herberts-preferences/references/app-icons`, design.md rule 5); Designer passed.

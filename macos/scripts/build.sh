@@ -23,6 +23,10 @@ for size in 16 32 128 256 512; do
     double=$((size * 2))
     sips -z "$double" "$double" app/assets/icon-1024.png --out "$SET/icon_${size}x${size}@2x.png" >/dev/null
 done
+# The two smallest sizes from the simpler drawing, which stays readable there (icon/icon-small.svg).
+cp app/assets/icon-16.png "$SET/icon_16x16.png"
+cp app/assets/icon-32.png "$SET/icon_16x16@2x.png"
+cp app/assets/icon-32.png "$SET/icon_32x32.png"
 iconutil -c icns "$SET" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$(dirname "$SET")"
 
