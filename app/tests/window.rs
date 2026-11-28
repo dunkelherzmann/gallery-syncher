@@ -17,7 +17,7 @@ type H<'a> = Harness<'a, Option<AppState>>;
 const THEMES: [(egui::Theme, &str); 2] = [(egui::Theme::Light, "light"), (egui::Theme::Dark, "dark")];
 
 fn window<'a>(theme: egui::Theme, data: PathBuf, prepare: impl Fn(&mut AppState) + 'a) -> H<'a> {
-    Harness::builder().with_size([1000.0, 640.0]).with_pixels_per_point(2.0).with_step_dt(1.0 / 60.0).with_max_steps(12).with_theme(theme).with_os(egui::os::OperatingSystem::Mac).wgpu().build_ui_state(
+    Harness::builder().with_size([1000.0, 640.0]).with_pixels_per_point(2.0).with_step_dt(1.0 / 60.0).with_max_steps(12).with_theme(theme).with_os(egui::os::OperatingSystem::from_target_os()).wgpu().build_ui_state(
         move |ui, state: &mut Option<AppState>| {
             // The window fills the whole picture, as it fills the real window (the harness's own frame left out).
             let ctx = ui.ctx().clone();
@@ -80,7 +80,14 @@ fn wait(h: &mut H<'_>, what: &str, done: impl Fn(&AppState) -> bool) {
 /// Saves the picture for a look and checks it against its snapshot.
 fn picture(h: &mut H<'_>, name: &str) {
     look(h, name);
-    h.snapshot(name);
+    h.snapshot_options(name, &egui_kittest::SnapshotOptions::new().output_path(snapshots()));
+}
+
+/// Each system keeps its own snapshots, drawn with its own fonts and colours: the Mac's in `tests/snapshots`, the
+/// others' in `tests/snapshots-<system>` (`snapshots-linux`, `snapshots-windows`).
+fn snapshots() -> PathBuf {
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    if cfg!(target_os = "macos") { tests.join("snapshots") } else { tests.join(format!("snapshots-{}", std::env::consts::OS)) }
 }
 
 /// A picture for a look only, for states that depend on the test server.

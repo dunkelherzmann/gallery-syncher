@@ -21,6 +21,8 @@ pub enum Place {
     /// The Mac's Photos library (iCloud Photos through Photos' own sync). As a source: also send the original of
     /// each edited photo when true.
     Photos(bool),
+    /// Apple's data export of iCloud Photos: its `.zip` parts or the folders they unpack to. A source only.
+    AppleExport(Vec<PathBuf>),
 }
 
 impl Place {
@@ -31,9 +33,10 @@ impl Place {
             "immich" => Ok(Place::Immich(rest.split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect())),
             "folder" if !rest.is_empty() => Ok(Place::Folder(expand(rest))),
             "photos" | "icloud" => Ok(Place::Photos(rest == "edited-originals")),
+            "apple-export" if !rest.is_empty() => Ok(Place::AppleExport(rest.split(',').map(str::trim).filter(|s| !s.is_empty()).map(expand).collect())),
             "takeout" if !rest.is_empty() => Ok(Place::Takeout(rest.split(',').map(str::trim).filter(|s| !s.is_empty()).map(expand).collect())),
             _ if text.contains('/') || text.starts_with('.') || text.starts_with('~') => Ok(Place::Folder(expand(text))),
-            _ => Err(format!("\"{text}\" isn't a place. Use folder:<path>, immich, immich:<album>,<album> or takeout:<archive>,<archive> or photos.")),
+            _ => Err(format!("\"{text}\" isn't a place. Use folder:<path>, immich, immich:<album>,<album> or takeout:<archive>,<archive> or apple-export:<zip>,<zip> or photos.")),
         }
     }
 
@@ -80,6 +83,10 @@ pub fn source(place: &Place, server: Option<&Server>) -> Result<Arc<dyn Source>,
             Ok(Arc::new(crate::takeout::TakeoutSource::new(inputs.clone(), types)))
         }
         Place::Photos(edited_originals) => Ok(Arc::new(crate::photos::PhotosSource { edited_originals: *edited_originals })),
+        Place::AppleExport(inputs) => {
+            let types = server.and_then(|s| s.media_types().ok());
+            Ok(Arc::new(crate::apple_export::AppleExportSource::new(inputs.clone(), types)))
+        }
     }
 }
 
@@ -92,6 +99,7 @@ pub fn destination(place: &Place, server: Option<&Server>, scratch: &Path) -> Re
         }
         Place::Photos(_) => Ok(Arc::new(crate::photos::PhotosDestination::new(&scratch.join("photos")))),
         Place::Takeout(_) => Err("Google Takeout can only be a source. To send to Google Photos, choose Google Photos.".into()),
+        Place::AppleExport(_) => Err("Apple's export can only be a source.".into()),
     }
 }
 
@@ -144,6 +152,8 @@ mod tests {
         assert_eq!(Place::parse("folder:/tmp/x").unwrap(), Place::Folder("/tmp/x".into()));
         assert_eq!(Place::parse("./pics").unwrap(), Place::Folder("./pics".into()));
         assert_eq!(Place::parse("takeout:/a/t-001.zip, /a/t-002.zip").unwrap(), Place::Takeout(vec!["/a/t-001.zip".into(), "/a/t-002.zip".into()]));
+        assert_eq!(Place::parse("apple-export:/a/Part 1.zip,~/b").unwrap(), Place::AppleExport(vec!["/a/Part 1.zip".into(), expand("~/b")]));
+        assert!(Place::parse("apple-export:").is_err());
         assert_eq!(Place::parse("photos").unwrap(), Place::Photos(false));
         assert_eq!(Place::parse("photos:edited-originals").unwrap(), Place::Photos(true));
         assert!(Place::parse("dropbox").is_err());

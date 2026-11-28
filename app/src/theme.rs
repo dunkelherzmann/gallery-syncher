@@ -27,10 +27,53 @@ const fn grey(value: u8) -> Color32 {
 }
 
 pub fn palette(dark: bool) -> Palette {
+    #[cfg(target_os = "linux")]
+    return gnome(dark);
+    #[allow(unreachable_code)]
     if dark {
         Palette { content: grey(0x1e), bar: grey(0x1e), capsule: grey(0x38), capsule_on: grey(0x4c), secondary: grey(0x9a), separator: grey(0x39), danger: Color32::from_rgb(0xff, 0x42, 0x45), card: grey(0x26), hover: grey(0x30) }
     } else {
         Palette { content: grey(0xff), bar: grey(0xff), capsule: grey(0xec), capsule_on: grey(0xdc), secondary: grey(0x80), separator: grey(0xe6), danger: Color32::from_rgb(0xff, 0x38, 0x3c), card: grey(0xf4), hover: grey(0xec) }
+    }
+}
+
+/// GNOME's colours on Linux, sampled from GNOME Files on the Linux machine (`design/linux-ref/nautilus-*.png`):
+/// libadwaita's view, sidebar and button greys with Ubuntu's blue accent.
+#[cfg(target_os = "linux")]
+fn gnome(dark: bool) -> Palette {
+    let rgb = Color32::from_rgb;
+    if dark {
+        Palette { content: rgb(0x1d, 0x1d, 0x20), bar: rgb(0x1d, 0x1d, 0x20), capsule: rgb(0x33, 0x33, 0x36), capsule_on: rgb(0x3e, 0x3e, 0x42), secondary: rgb(0x9f, 0x9f, 0xa1), separator: rgb(0x38, 0x38, 0x3b), danger: rgb(0xff, 0x93, 0x8c), card: rgb(0x26, 0x26, 0x29), hover: rgb(0x2e, 0x2e, 0x32) }
+    } else {
+        Palette { content: grey(0xff), bar: grey(0xff), capsule: grey(0xec), capsule_on: grey(0xdf), secondary: rgb(0x80, 0x80, 0x84), separator: rgb(0xdb, 0xdb, 0xdc), danger: rgb(0xc0, 0x1c, 0x28), card: grey(0xf7), hover: rgb(0xf0, 0xf0, 0xf1) }
+    }
+}
+
+/// The colours of egui's own parts (text, sheets, fields, links, selection) for each system.
+struct Base {
+    label: Color32,
+    sheet: Color32,
+    field: Color32,
+    stripe: Color32,
+    link: Color32,
+    selection: Color32,
+    border: Color32,
+}
+
+fn base(dark: bool) -> Base {
+    #[cfg(target_os = "linux")]
+    return if dark {
+        Base { label: grey(0xff), sheet: Color32::from_rgb(0x36, 0x36, 0x3a), field: Color32::from_rgb(0x2a, 0x2a, 0x2d), stripe: Color32::from_rgb(0x22, 0x22, 0x25), link: Color32::from_rgb(0x78, 0xae, 0xed), selection: Color32::from_rgb(0x00, 0x73, 0xe5), border: Color32::from_rgb(0x44, 0x44, 0x48) }
+    } else {
+        Base { label: Color32::from_rgb(0x2f, 0x2f, 0x34), sheet: grey(0xff), field: grey(0xff), stripe: grey(0xf7), link: Color32::from_rgb(0x00, 0x62, 0xc4), selection: Color32::from_rgb(0x00, 0x73, 0xe5), border: Color32::from_rgb(0xd4, 0xd4, 0xd6) }
+    };
+    #[allow(unreachable_code)]
+    if dark {
+        // The system's second row colour: 5% white on dark.
+        Base { label: grey(0xdd), sheet: grey(0x2a), field: grey(0x30), stripe: grey(0x29), link: Color32::from_rgb(0x41, 0x9c, 0xff), selection: Color32::from_rgb(0x00, 0x59, 0xd1), border: grey(0x44) }
+    } else {
+        // The system's second row colour: #f4f5f5 on light.
+        Base { label: grey(0x26), sheet: grey(0xf6), field: grey(0xff), stripe: Color32::from_rgb(0xf4, 0xf5, 0xf5), link: Color32::from_rgb(0x00, 0x68, 0xda), selection: Color32::from_rgb(0x00, 0x64, 0xe1), border: grey(0xd6) }
     }
 }
 
@@ -41,18 +84,18 @@ pub fn of(ui: &egui::Ui) -> Palette {
 
 fn visuals(dark: bool) -> egui::Visuals {
     let p = palette(dark);
+    let b = base(dark);
     let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
-    let label = if dark { grey(0xdd) } else { grey(0x26) };
+    let label = b.label;
     let radius = CornerRadius::same(6);
     v.panel_fill = p.content;
-    v.window_fill = if dark { grey(0x2a) } else { grey(0xf6) };
+    v.window_fill = b.sheet;
     v.extreme_bg_color = p.content;
-    v.text_edit_bg_color = Some(if dark { grey(0x30) } else { grey(0xff) });
-    // The system's second row colour: 5% white on dark, #f4f5f5 on light.
-    v.faint_bg_color = if dark { grey(0x29) } else { Color32::from_rgb(0xf4, 0xf5, 0xf5) };
+    v.text_edit_bg_color = Some(b.field);
+    v.faint_bg_color = b.stripe;
     v.weak_text_color = Some(p.secondary);
-    v.hyperlink_color = if dark { Color32::from_rgb(0x41, 0x9c, 0xff) } else { Color32::from_rgb(0x00, 0x68, 0xda) };
-    v.selection.bg_fill = if dark { Color32::from_rgb(0x00, 0x59, 0xd1) } else { Color32::from_rgb(0x00, 0x64, 0xe1) };
+    v.hyperlink_color = b.link;
+    v.selection.bg_fill = b.selection;
     v.selection.stroke = Stroke::new(1.0, Color32::WHITE);
     v.window_corner_radius = CornerRadius::same(12);
     v.menu_corner_radius = CornerRadius::same(8);
@@ -63,7 +106,7 @@ fn visuals(dark: bool) -> egui::Visuals {
         widget.bg_fill = fill;
         widget.weak_bg_fill = fill;
         // A thin border on buttons, pickers and fields, as in the approved mockups.
-        widget.bg_stroke = Stroke::new(1.0, if dark { grey(0x44) } else { grey(0xd6) });
+        widget.bg_stroke = Stroke::new(1.0, b.border);
         widget.fg_stroke = Stroke::new(1.0, label);
         widget.corner_radius = radius;
         widget.expansion = 0.0;
