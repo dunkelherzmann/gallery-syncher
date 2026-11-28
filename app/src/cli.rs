@@ -43,7 +43,9 @@ Commands:
   albums                       The automatic albums the current server's photos suggest (trips and events).
                                albums create [--name <name>]... makes them (all when no name is given), marked
                                “Made by Gallery Syncher”; albums skip --name <name> stops suggesting one.
-  mcp                          Serve the same to an AI app (Claude Code and others) over MCP on stdin/stdout.
+  mcp                          Serve the same to an AI app (Claude Code and others) over MCP on stdin/stdout;
+                               mcp --http <port> serves it at http://127.0.0.1:<port>/mcp with a token
+                               (GALLERY_SYNCHER_MCP_TOKEN, or a new one printed at the start).
 
 Every command takes --json for output a program can read. Moving commands take --limit <n> to move only
 the first n files.
@@ -66,10 +68,12 @@ struct Args {
     limit: Option<usize>,
     /// Album names (`albums create`, `albums skip`).
     names: Vec<String>,
+    /// `mcp --http <port>`: serve on 127.0.0.1 instead of stdin and stdout.
+    http: Option<u16>,
 }
 
 fn parse(args: Vec<String>) -> Result<Args, String> {
-    let mut a = Args { command: String::new(), positional: vec![], json: false, email: None, name: None, trust: false, albums: vec![], from: None, to: None, limit: None, names: vec![] };
+    let mut a = Args { command: String::new(), positional: vec![], json: false, email: None, name: None, trust: false, albums: vec![], from: None, to: None, limit: None, names: vec![], http: None };
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         let mut value = |flag: &str| it.next().ok_or_else(|| format!("{flag} needs a value."));
@@ -85,6 +89,7 @@ fn parse(args: Vec<String>) -> Result<Args, String> {
             "--album" => a.albums.push(value("--album")?),
             "--from" => a.from = Some(value("--from")?),
             "--to" => a.to = Some(value("--to")?),
+            "--http" => a.http = Some(value("--http")?.parse().map_err(|_| "--http needs a port number.".to_string())?),
             "--limit" => a.limit = Some(value("--limit")?.parse().map_err(|_| "--limit needs a number.".to_string())?),
             "-h" | "--help" => a.command = "help".into(),
             s if s.starts_with("--") => return Err(format!("Unknown option {s}.")),
@@ -154,6 +159,15 @@ fn dispatch(a: Args) -> Out {
         "use" => use_server(&data, &a),
         "status" => status(&data, &a),
         "albums" => auto_albums(&data, &a),
+        "mcp" if a.http.is_some() => {
+            // The token comes from GALLERY_SYNCHER_MCP_TOKEN, or a new one is made and printed once.
+            let token = std::env::var("GALLERY_SYNCHER_MCP_TOKEN").unwrap_or_else(|_| {
+                let t = crate::mcp::new_token();
+                eprintln!("Token: {t}");
+                t
+            });
+            crate::mcp::serve_http(&data, a.http.unwrap_or(0), &token).map(|_| (json!(null), String::new(), 0)).map_err(|e| Fail(e, 1))
+        }
         "mcp" => crate::mcp::serve(&data).map(|_| (json!(null), String::new(), 0)).map_err(|e| Fail(e, 1)),
         "scan" | "transfer" | "upload" | "download" | "import-takeout" | "photos-to-immich" | "immich-to-photos" => {
             let (from, to) = route_of(&a)?;
