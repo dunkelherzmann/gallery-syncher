@@ -808,7 +808,8 @@ fn windows_from_list_and_icloud_not_set_up() {
         wait(&mut h, "the reason iCloud can't be used", |s| matches!(&s.phase, Phase::Idle(Some(e)) if e.contains("iCloud for Windows isn't set up")));
         away(&mut h);
         picture(&mut h, &format!("icloud-not-set-up-{mode}"));
-        h.get_by_role_and_label(egui::Role::ComboBox, "Folder").click();
+        // The From picker: the first picker in the window (To is the second).
+        h.query_all_by_role(egui::Role::ComboBox).next().expect("the From picker").click();
         h.run_ok();
         for k in ["iCloud Photos", "Apple Export", "Google Takeout", "Immich"] {
             shows(&h, k);
