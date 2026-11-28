@@ -190,7 +190,45 @@ exposes the same commands. The feature tests use them.
 - The app never deletes anything on the server, in Photos, in Google Photos or on disk, except its own temporary
   copies.
 
-## 7. Not decided yet
+## 7. Automatic albums (fnd_18)
+
+Albums made on their own for what is in Immich, as Apple Photos makes its Memories. Nothing that adds cost: no paid
+AI service.
+
+- **Trips and events, from time and place alone** (our own code, every system). Photos are grouped by gaps in
+  time and distance. Home is the city where most of the library was taken. A run of days away from home is a trip
+  ("Lisbon, May 2024"), and a busy day or evening at home is an event ("3 Aug 2019, San José"). City and country
+  come from Immich, which already reverse-geocodes each photo. Seasons and "on this day" come the same way.
+- **People, pets and themes, from Immich's own AI** when the server has machine learning on. Each named person in
+  Immich gets an album (`/search/metadata` with `personIds`). Themes come from smart search (`POST /search/smart`):
+  a short built-in list (beach, mountains, snow, food, pets, sunsets, documents) plus any phrase the user types
+  ("our dog in the garden"). Immich has no call that makes an album from a search, so the app searches and then
+  creates the album. When machine learning is off, these albums aren't offered, and the window says why.
+- **An AI agent or a local model, for judgement and naming.** Two ways in, both free of extra cost:
+  - **The app's MCP server**, the open standard that Claude Code, Claude Desktop, Codex, Antigravity, Gemini CLI and
+    LM Studio all speak as clients. It runs over stdio (`gallery-syncher mcp`) and, for apps that want an address,
+    over Streamable HTTP on `127.0.0.1` with a token. Its tools: list the clusters with their metadata, see a contact
+    sheet of a cluster's thumbnails, run smart search, plan albums as a dry run, and create them. The agent uses the
+    user's own plan. Metadata costs about 5–10k tokens per 1,000 photos and a contact sheet about 50k, so the tools
+    send metadata first and contact sheets only when asked (estimates).
+  - **A local model the app calls itself**, for people who run one: Ollama, LM Studio, llama.cpp's server or
+    anything with the OpenAI-compatible chat API at a local address (Ollama's default is `localhost:11434`). The
+    app sends each cluster's metadata, and contact sheets to vision models, and asks for album names and a plan as
+    JSON with a fixed schema. The Settings window picks the address and model; nothing is sent until a model is
+    chosen.
+  - Testing here covers the MCP server with Claude Code and the local route with Ollama. Other MCP clients follow
+    the same standard but aren't installed on Herbert's machines (his rule), so they are listed as "should work,
+    untested". Paid cloud AI keys are not offered (no added cost).
+- **Suggest, then create.** The app lists suggested albums with their photo counts and a few thumbnails, all
+  ticked; the user unticks what they don't want and presses Create. Each album the app makes is marked "Made by
+  Gallery Syncher" in its description. A later run adds new photos to those albums instead of making new ones,
+  and never touches albums the user made. A suggestion the user deletes isn't offered again.
+- **No AI model built into the app for now.** Immich's own models cover it without making the app bigger. The face
+  models Immich uses are licensed for non-commercial use only, and Apple's MobileCLIP weights carry Apple's own
+  terms. On the Mac, Apple's on-device Vision and language models are the candidates if this changes.
+- The album list needs its own mockup, approved before it is built.
+
+## 8. Not decided yet
 
 - Whether to build the icloud.com web route for Linux and Windows (section 3.3), given Apple's terms.
 - Google's own Takeout transfer to iCloud Photos (fnd_13) plus the Mac route gives Google → iCloud → Immich with

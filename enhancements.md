@@ -24,3 +24,11 @@
   - [ ] Mac
   - [ ] Linux
   - [ ] Windows
+- [ ] 2026-11-28 (Mac, Linux, Windows): Automatic albums for the media that goes into Immich, the way Apple Photos makes them on its own (trips, events, people, pets, themes): either Claude through an MCP connector or a lightweight local AI model built into the app, whichever does it well.
+  - [ ] Mac
+  - [ ] Linux
+  - [ ] Windows
+- [ ] 2026-11-28 (Mac, Linux, Windows): The automatic-albums AI connector works with Claude, Codex, Antigravity, and local models such as Ollama, where doable.
+  - [ ] Mac
+  - [ ] Linux
+  - [ ] Windows
