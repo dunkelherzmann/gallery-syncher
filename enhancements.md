@@ -5,7 +5,7 @@
   - [ ] Linux
   - [ ] Windows
 - [ ] 2026-11-28 (Mac, Linux, Windows): Upload every asset inside a chosen folder (and its subfolders) to the Immich server.
-  - [ ] Mac
+  - [x] Mac
   - [ ] Linux
   - [ ] Windows
 - [ ] 2026-11-28 (Mac, Linux, Windows): Transfer assets from iCloud Photos to Immich and from Immich to iCloud Photos, if a way can be found.
