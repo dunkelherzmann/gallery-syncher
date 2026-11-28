@@ -24,6 +24,8 @@ findings fnd_1–17).
 - Tests: `scripts/check.sh` (gitleaks, cargo audit, tests, clippy). Live tests (`core/tests/live_*.rs`) use the test
   server from untracked `scripts/hosts.env`; they skip without it.
 - Server quirk: with `sidecarData`, don't send the `filename` field (the server checks the sidecar's type against it).
+- Field formats change between Immich majors (3.x wants `duration` as whole ms, older "H:MM:SS.fff"): check the
+  server's own `GET /api/spec.json` and branch on `version.major`.
 - Also done: `core/src/photos.rs` (PhotoKit source and destination; Live pairs, edited originals, albums;
   reading checked read-only on Herbert's library through the installed app, started with `open` so macOS asks in
   Gallery Syncher's name), `albums.rs` (trips/events; plan and create, marked "Made by Gallery Syncher"),
