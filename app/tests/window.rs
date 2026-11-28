@@ -1,29 +1,46 @@
-//! Drives the window without opening one: draws it off screen, clicks through it by its accessibility labels, and
-//! saves pictures to `target/pictures/` for a look. Every test keeps its data in a private temporary folder, never
+//! Drives the window without opening one: draws it off screen as on a Mac, clicks through it by its accessibility
+//! labels, and compares each picture with the snapshot kept in `app/tests/snapshots` (UPDATE_SNAPSHOTS=true accepts a
+//! change). Copies also go to `target/pictures/` for a look. Every test keeps its data in a folder of its own, never
 //! in the app's real one. The live test uses the throwaway test server from `scripts/hosts.env`.
 
 use egui_kittest::{kittest::Queryable, Harness};
-use gallery_syncher::ui::{AppState, Command, DestKind, Dialog, Phase, ServerState, SourceKind};
-use gs_core::store::DataDir;
+use gallery_syncher::ui::{AppState, Check, Command, DestKind, Dialog, Phase, ServerState, SourceKind, Work};
+use gs_core::asset::{Asset, Kind, Origin};
+use gs_core::store::{DataDir, SavedServer, Secrets};
+use gs_core::transfer::{Item, Job, Status};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 type H<'a> = Harness<'a, Option<AppState>>;
 
+const THEMES: [(egui::Theme, &str); 2] = [(egui::Theme::Light, "light"), (egui::Theme::Dark, "dark")];
+
 fn window<'a>(theme: egui::Theme, data: PathBuf, prepare: impl Fn(&mut AppState) + 'a) -> H<'a> {
     Harness::builder().with_size([1000.0, 640.0]).with_pixels_per_point(2.0).with_step_dt(1.0 / 60.0).with_max_steps(12).with_theme(theme).with_os(egui::os::OperatingSystem::Mac).wgpu().build_ui_state(
         move |ui, state: &mut Option<AppState>| {
+            // The window fills the whole picture, as it fills the real window (the harness's own frame left out).
+            let ctx = ui.ctx().clone();
+            let mut root = egui::Ui::new(ctx.clone(), egui::Id::unique("window"), egui::UiBuilder::new().max_rect(ctx.content_rect()));
             state
                 .get_or_insert_with(|| {
-                    let mut s = AppState::new(ui.ctx(), DataDir { root: data.clone() });
+                    let mut s = AppState::new(&ctx, DataDir { root: data.clone() });
                     s.load();
                     prepare(&mut s);
                     s
                 })
-                .draw(ui);
+                .draw(&mut root);
         },
         None,
     )
+}
+
+/// A folder of the test's own with a fixed name, so the paths drawn in the pictures are the same every run.
+fn folder(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join("gs-window").join(name);
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
 }
 
 fn st<'h>(h: &'h H<'_>) -> &'h AppState {
@@ -48,14 +65,27 @@ fn wait(h: &mut H<'_>, what: &str, done: impl Fn(&AppState) -> bool) {
     }
 }
 
+/// Saves the picture for a look and checks it against its snapshot.
 fn picture(h: &mut H<'_>, name: &str) {
+    look(h, name);
+    h.snapshot(name);
+}
+
+/// A picture for a look only, for states that depend on the test server.
+fn look(h: &mut H<'_>, name: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/pictures");
     std::fs::create_dir_all(&dir).unwrap();
-    h.render().expect("drawing off screen").save(dir.join(name)).unwrap();
+    h.render().expect("drawing off screen").save(dir.join(format!("{name}.png"))).unwrap();
 }
 
 fn shows(h: &H<'_>, text: &str) {
     assert!(h.query_all_by_label(text).count() > 0, "\"{text}\" is not shown");
+}
+
+/// Shows the hover text of the control labelled `label` (egui waits a moment before showing it).
+fn hover(h: &mut H<'_>, label: &str) {
+    h.get_by_label_contains(label).hover();
+    h.run_steps(50);
 }
 
 /// Focuses a field, then types into it.
@@ -66,6 +96,7 @@ fn type_into(h: &mut H<'_>, role: egui::Role, label: &str, text: &str) {
     h.run_ok();
 }
 
+/// A copy of the fixture JPEG with its own random tail, so no server has seen it.
 fn jpeg(dir: &Path, name: &str) -> PathBuf {
     let mut bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/sample.jpg")).unwrap();
     let mut extra = [0u8; 16];
@@ -78,127 +109,234 @@ fn jpeg(dir: &Path, name: &str) -> PathBuf {
 }
 
 #[test]
-fn the_first_run_invites_to_choose_a_source_in_both_appearances() {
-    for (theme, file) in [(egui::Theme::Light, "first-run-light.png"), (egui::Theme::Dark, "first-run-dark.png")] {
-        let d = tempfile::tempdir().unwrap();
-        let mut h = window(theme, d.path().into(), |_| {});
+fn the_first_run_invites_to_choose_a_source() {
+    let mut results = egui_kittest::SnapshotResults::default();
+    for (theme, mode) in THEMES {
+        let d = folder(&format!("first-run-{mode}"));
+        let mut h = window(theme, d, |_| {});
         h.run_ok();
         shows(&h, "Server: Not signed in");
         shows(&h, "Choose a source, or drop a folder here");
         shows(&h, "Nothing to transfer yet");
         shows(&h, "Photos: —");
         shows(&h, "All 0");
-        picture(&mut h, file);
+        picture(&mut h, &format!("first-run-{mode}"));
+        hover(&mut h, "Keep on Top");
+        picture(&mut h, &format!("hover-pin-{mode}"));
         h.get_by_label("Main Menu").click();
         h.run_ok();
         h.get_by_label_contains("Transfer").hover();
         h.run_ok();
-        picture(&mut h, &file.replace("first-run", "main-menu"));
+        picture(&mut h, &format!("main-menu-{mode}"));
+        h.key_press(egui::Key::Escape);
+        h.run_ok();
+        h.get_by_label("Server: Not signed in").click();
+        h.run_ok();
+        picture(&mut h, &format!("server-menu-{mode}"));
+        results.extend_harness(&mut h);
     }
+    results.unwrap();
 }
 
 #[test]
 fn a_folder_goes_to_another_folder_through_the_window() {
-    let d = tempfile::tempdir().unwrap();
-    let src = d.path().join("Family");
-    jpeg(&src.join("2019"), "IMG_3998.JPG");
-    jpeg(&src, "IMG_4019.JPG");
-    std::fs::write(src.join("IMG_4021.MOV"), b"not really a movie").unwrap();
-    let out = d.path().join("Copy");
-    let (s2, o2) = (src.clone(), out.clone());
-    let mut h = window(egui::Theme::Light, d.path().join("data"), move |s| {
-        s.settings.from = SourceKind::Folder;
-        s.settings.from_folder = Some(s2.clone());
-        s.settings.to = DestKind::Folder;
-        s.settings.to_folder = Some(o2.clone());
-    });
-    wait(&mut h, "the scan", |s| s.phase == Phase::Ready);
-    shows(&h, "Photos: 2");
-    shows(&h, "Videos: 1");
-    shows(&h, "To transfer: 3");
-    shows(&h, "Ready · 3 to transfer");
-    // Leave one out.
-    h.get_by_label("Deselect All").click();
-    h.run_ok();
-    shows(&h, "To transfer: 0");
-    h.get_by_label("Select All").click();
-    h.run_ok();
-    picture(&mut h, "ready-light.png");
-    h.get_by_label("Start").click();
-    wait(&mut h, "the transfer", |s| matches!(s.phase, Phase::Finished(_)));
-    assert_eq!(st(&h).phase, Phase::Finished(None));
-    shows(&h, "Finished · 3 of 3 done");
-    shows(&h, "Done 3");
-    assert!(out.join("2019/IMG_3998.JPG").is_file() && out.join("IMG_4019.JPG").is_file() && out.join("IMG_4021.MOV").is_file());
-    picture(&mut h, "finished-light.png");
-    // The filter and Find narrow the list.
-    h.get_by_label("Find").focus();
-    h.run_ok();
-    st_mut(&mut h).find = "4019".into();
-    h.run_ok();
-    assert_eq!(h.query_all_by_label_contains("Transfer IMG_").count() + h.query_all_by_label_contains("Transfer 2019").count(), 1, "one row's tick box");
-    // A second scan finds everything already there.
-    st_mut(&mut h).find.clear();
-    st_mut(&mut h).rescan = true;
-    wait(&mut h, "the second scan", |s| s.phase == Phase::Ready);
-    shows(&h, "Already there: 3");
-    shows(&h, "Nothing to transfer: the destination has everything");
+    let mut results = egui_kittest::SnapshotResults::default();
+    for (theme, mode) in THEMES {
+        let d = folder(&format!("folder-{mode}"));
+        let src = d.join("Family");
+        jpeg(&src.join("2019"), "IMG_3998.JPG");
+        jpeg(&src, "IMG_4019.JPG");
+        std::fs::write(src.join("IMG_4021.MOV"), b"not really a movie").unwrap();
+        let out = d.join("Copy");
+        let (s2, o2) = (src.clone(), out.clone());
+        let mut h = window(theme, d.join("data"), move |s| {
+            s.settings.from = SourceKind::Folder;
+            s.settings.from_folder = Some(s2.clone());
+            s.settings.to = DestKind::Folder;
+            s.settings.to_folder = Some(o2.clone());
+        });
+        wait(&mut h, "the scan", |s| s.phase == Phase::Ready);
+        shows(&h, "Photos: 2");
+        shows(&h, "Videos: 1");
+        shows(&h, "To transfer: 3");
+        shows(&h, "Ready · 3 to transfer");
+        // Leave everything out, then put it back.
+        h.get_by_label("Deselect All").click();
+        h.run_ok();
+        shows(&h, "To transfer: 0");
+        h.get_by_label("Select All").click();
+        h.run_ok();
+        h.get_by_label("Transfer IMG_4021.MOV").hover();
+        h.run_ok();
+        picture(&mut h, &format!("ready-{mode}"));
+        h.get_by_label("Start").click();
+        wait(&mut h, "the transfer", |s| matches!(s.phase, Phase::Finished(_)));
+        assert_eq!(st(&h).phase, Phase::Finished(None));
+        shows(&h, "Finished · 3 of 3 done");
+        shows(&h, "Done 3");
+        assert!(out.join("2019/IMG_3998.JPG").is_file() && out.join("IMG_4019.JPG").is_file() && out.join("IMG_4021.MOV").is_file());
+        // The path is in the row's hover text, the name in the list.
+        hover(&mut h, "IMG_3998.JPG, 1.2 KB");
+        picture(&mut h, &format!("finished-{mode}"));
+        // Find narrows the list.
+        st_mut(&mut h).find = "4019".into();
+        h.run_ok();
+        assert_eq!(h.query_all_by_label_contains("Transfer IMG_").count(), 1, "one row");
+        // A second scan finds everything already there.
+        st_mut(&mut h).find.clear();
+        st_mut(&mut h).rescan = true;
+        wait(&mut h, "the second scan", |s| s.phase == Phase::Ready);
+        shows(&h, "Already there: 3");
+        shows(&h, "Nothing to transfer: the destination has everything");
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
+}
+
+fn asset(name: &str, dir: &str, kind: Kind, size: u64) -> Asset {
+    let when: chrono::DateTime<chrono::Utc> = chrono::DateTime::parse_from_rfc3339("2019-08-03T10:20:30Z").unwrap().into();
+    Asset {
+        origin: Origin::File(PathBuf::from(format!("/Users/you/Pictures/Family/{dir}{name}"))),
+        filename: name.into(),
+        relative: format!("{dir}{name}"),
+        kind,
+        size,
+        modified: when,
+        taken: Some(when),
+        location: None,
+        description: None,
+        favorite: false,
+        albums: vec![],
+        sidecar: None,
+        live_video: None,
+        is_live_video: false,
+        duration_ms: None,
+    }
+}
+
+/// The approved main-window mockup's state: three uploading, one hashing, one failed, waiting and done rows.
+fn running_work() -> Work {
+    let row = |name: &str, dir: &str, kind, size, status| Item { asset: asset(name, dir, kind, size), selected: true, status, sha1: None, sent_as: None };
+    let items = vec![
+        row("IMG_4021.HEIC", "2019/", Kind::Photo, 3_100_000, Status::Active("Uploading".into(), 0.62)),
+        row("IMG_4021.MOV", "2019/", Kind::Video, 2_400_000, Status::Active("Uploading".into(), 0.35)),
+        row("VID_2024-06-02.mp4", "2024/", Kind::Video, 412_000_000, Status::Active("Uploading".into(), 0.08)),
+        row("IMG_4022.HEIC", "2019/", Kind::Photo, 2_900_000, Status::Active("Hashing".into(), 0.0)),
+        row("IMG_4019.JPG", "2019/", Kind::Photo, 4_800_000, Status::Done),
+        row("IMG_3998.JPG", "2019/", Kind::Photo, 5_000_000, Status::Failed("Failed after 3 tries. The server answered 413: Request Entity Too Large".into())),
+        row("IMG_3990.JPG", "2019/", Kind::Photo, 4_100_000, Status::AlreadyThere),
+        row("IMG_4023.HEIC", "2019/", Kind::Photo, 3_000_000, Status::Waiting),
+        row("IMG_4024.HEIC", "2019/", Kind::Photo, 3_000_000, Status::Waiting),
+        row("IMG_4025.JPG", "2019/", Kind::Photo, 4_400_000, Status::Waiting),
+    ];
+    let job = Job::new(items);
+    job.bytes.store(184_000_000, Ordering::Relaxed);
+    Work { job, source: None, dest: None, started: (0, 8) }
+}
+
+fn frozen() -> Instant {
+    static AT: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    *AT.get_or_init(Instant::now)
+}
+
+#[test]
+fn a_running_transfer_shows_progress_a_failure_and_pauses() {
+    let mut results = egui_kittest::SnapshotResults::default();
+    for (theme, mode) in THEMES {
+        let d = folder(&format!("running-{mode}"));
+        let src = d.join("Family");
+        std::fs::create_dir_all(&src).unwrap();
+        let mut h = window(theme, d.join("data"), move |s| {
+            s.settings.from_folder = Some(src.clone());
+            s.settings.to = DestKind::Folder;
+            s.settings.to_folder = Some(src.join("out"));
+            s.rescan = false;
+            s.work = Some(running_work());
+            s.phase = Phase::Running;
+            // A clock held still: 184 MB in the last 10 seconds, whatever the test machine's pace.
+            s.clock = frozen;
+            let now = frozen();
+            s.speed.extend([(now - Duration::from_secs(10), 0), (now, 184_000_000)]);
+        });
+        h.run_ok();
+        shows(&h, "1 of 8");
+        shows(&h, "Active 4");
+        shows(&h, "Failed 1");
+        hover(&mut h, "IMG_3998.JPG, 5.0 MB");
+        picture(&mut h, &format!("running-{mode}"));
+        h.get_by_label("Pause").click();
+        h.run_ok();
+        assert!(st(&h).work.as_ref().unwrap().job.paused.load(Ordering::Relaxed));
+        shows(&h, "Paused · 1 of 8");
+        shows(&h, "Resume");
+        picture(&mut h, &format!("paused-{mode}"));
+        h.get_by_label("Cancel").click();
+        h.run_ok();
+        assert!(st(&h).work.as_ref().unwrap().job.cancelled.load(Ordering::Relaxed));
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
 }
 
 #[test]
 fn keep_on_top_and_appearance_are_remembered() {
-    let d = tempfile::tempdir().unwrap();
-    let mut h = window(egui::Theme::Light, d.path().into(), |_| {});
+    let d = folder("remembered");
+    let mut h = window(egui::Theme::Light, d.clone(), |_| {});
     h.run_ok();
     h.get_by_label("Keep on Top").click();
     h.run_ok();
     assert!(st(&h).settings.keep_on_top);
     st_mut(&mut h).run(Command::Appear(gallery_syncher::ui::Appearance::Dark));
-    let saved = std::fs::read_to_string(d.path().join("settings.json")).unwrap();
+    let saved = std::fs::read_to_string(d.join("settings.json")).unwrap();
     assert!(saved.contains("\"keep_on_top\": true") && saved.contains("Dark"), "{saved}");
 }
 
 #[test]
-fn the_sign_in_sheet_and_the_unlock_prompt() {
-    let d = tempfile::tempdir().unwrap();
-    let mut h = window(egui::Theme::Light, d.path().into(), |_| {});
-    h.run_ok();
-    h.get_by_label("Server: Not signed in").click();
-    h.run_ok();
-    picture(&mut h, "server-menu-light.png");
-    h.get_by_label_contains("Sign In…").click();
-    h.run_ok();
-    assert!(matches!(st(&h).dialog, Dialog::SignIn(_)));
-    shows(&h, "Sign In to Immich");
-    h.get_by_role_and_label(egui::Role::TextInput, "Server URL").type_text("https://photos.family.lan");
-    h.run_ok();
-    picture(&mut h, "sign-in-light.png");
-    // The sheet's Cancel is drawn after the footer's.
-    h.get_all_by_label("Cancel").last().unwrap().click();
-    h.run_ok();
-    assert_eq!(st(&h).dialog, Dialog::None);
+fn the_sign_in_sheet_and_the_unlock_sheet() {
+    let mut results = egui_kittest::SnapshotResults::default();
+    for (theme, mode) in THEMES {
+        let d = folder(&format!("sheets-{mode}"));
+        let mut h = window(theme, d.join("plain"), |_| {});
+        h.run_ok();
+        h.get_by_label("Server: Not signed in").click();
+        h.run_ok();
+        h.get_by_label_contains("Sign In…").click();
+        h.run_ok();
+        assert!(matches!(st(&h).dialog, Dialog::SignIn(_)));
+        shows(&h, "Sign In to Immich");
+        type_into(&mut h, egui::Role::TextInput, "Server URL", "https://photos.family.lan");
+        picture(&mut h, &format!("sign-in-{mode}"));
+        // The sheet's Cancel is drawn after the footer's.
+        h.get_all_by_label("Cancel").last().unwrap().click();
+        h.run_ok();
+        assert_eq!(st(&h).dialog, Dialog::None);
+        results.extend_harness(&mut h);
 
-    // With saved servers, the app asks for the Administrator Password at the start.
-    let mut secrets = gs_core::store::Secrets::default();
-    secrets.save_server(gs_core::store::SavedServer { name: "Home server".into(), url: "http://127.0.0.1:9".into(), email: "a@b.c".into(), token: "t".into(), trust_self_signed: false });
-    let data = DataDir { root: d.path().join("vaulted") };
-    data.save("admin pw", &secrets).unwrap();
-    let mut h = window(egui::Theme::Dark, data.root.clone(), |_| {});
-    h.run_ok();
-    shows(&h, "Unlock Saved Servers");
-    assert_eq!(st(&h).server_state, ServerState::Locked);
-    picture(&mut h, "unlock-dark.png");
-    st_mut(&mut h).dialog = Dialog::Password { creating: false, password: "nope".into(), again: String::new(), error: None, then: None };
-    h.get_by_label("Unlock").click();
-    h.run_ok();
-    shows(&h, "Wrong Administrator Password, or the vault is damaged.");
-    st_mut(&mut h).dialog = Dialog::Password { creating: false, password: "admin pw".into(), again: String::new(), error: None, then: None };
-    h.run_ok();
-    h.get_by_label("Unlock").click();
-    // Nothing answers at that address: the picker says so, and the vault stays open.
-    wait(&mut h, "the connection", |s| matches!(s.server_state, ServerState::Lost(..)));
-    assert!(st(&h).vault.is_some());
-    shows(&h, "Server: Home server Not signed in");
+        // With saved servers, the app asks for the Administrator Password at the start.
+        let mut secrets = Secrets::default();
+        secrets.save_server(SavedServer { name: "Home server".into(), url: "http://127.0.0.1:9".into(), email: "a@b.c".into(), token: "t".into(), trust_self_signed: false });
+        let data = DataDir { root: d.join("vaulted") };
+        data.save("admin pw", &secrets).unwrap();
+        let mut h = window(theme, data.root.clone(), |_| {});
+        h.run_ok();
+        shows(&h, "Unlock Saved Servers");
+        assert_eq!(st(&h).server_state, ServerState::Locked);
+        st_mut(&mut h).dialog = Dialog::Password { creating: false, password: "nope".into(), again: String::new(), error: None, then: None };
+        h.run_ok();
+        h.get_by_label("Unlock").click();
+        h.run_ok();
+        shows(&h, "Wrong Administrator Password, or the vault is damaged.");
+        picture(&mut h, &format!("unlock-{mode}"));
+        st_mut(&mut h).dialog = Dialog::Password { creating: false, password: "admin pw".into(), again: String::new(), error: None, then: None };
+        h.run_ok();
+        h.get_by_label("Unlock").click();
+        // Nothing answers at that address: the picker says so, and the saved servers stay open.
+        wait(&mut h, "the connection", |s| matches!(s.server_state, ServerState::Lost(..)));
+        assert!(st(&h).vault.is_some());
+        shows(&h, "Server: Home server Not signed in");
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
 }
 
 fn test_server() -> Option<(String, String, String)> {
@@ -213,13 +351,13 @@ fn live_sign_in_and_upload_a_folder_through_the_window() {
         eprintln!("no scripts/hosts.env: live test skipped");
         return;
     };
-    let d = tempfile::tempdir().unwrap();
-    let src = d.path().join("Family");
+    let d = folder("live");
+    let src = d.join("Family");
     for n in 0..4 {
         jpeg(&src.join("2019"), &format!("IMG_40{n:02}.JPG"));
     }
     let s2 = src.clone();
-    let mut h = window(egui::Theme::Dark, d.path().join("data"), move |s| {
+    let mut h = window(egui::Theme::Dark, d.join("data"), move |s| {
         s.settings.from = SourceKind::Folder;
         s.settings.from_folder = Some(s2.clone());
     });
@@ -227,13 +365,10 @@ fn live_sign_in_and_upload_a_folder_through_the_window() {
     shows(&h, "Sign in to an Immich server to use it.");
     st_mut(&mut h).run(Command::SignIn);
     h.run_ok();
-    h.get_by_role_and_label(egui::Role::TextInput, "Server URL").focus();
-    h.run_ok();
-    h.get_by_role_and_label(egui::Role::TextInput, "Server URL").type_text(&url);
-    h.run_ok();
+    type_into(&mut h, egui::Role::TextInput, "Server URL", &url);
     h.get_by_role_and_label(egui::Role::TextInput, "Email").focus();
     h.run_ok();
-    wait(&mut h, "the server check", |s| matches!(&s.dialog, Dialog::SignIn(f) if !matches!(f.check, gallery_syncher::ui::Check::Checking | gallery_syncher::ui::Check::NotYet)));
+    wait(&mut h, "the server check", |s| matches!(&s.dialog, Dialog::SignIn(f) if !matches!(f.check, Check::Checking | Check::NotYet)));
     type_into(&mut h, egui::Role::TextInput, "Email", &email);
     type_into(&mut h, egui::Role::PasswordInput, "Password", "wrong-password");
     // The Name was filled from the server's address; give it our own.
@@ -242,20 +377,22 @@ fn live_sign_in_and_upload_a_folder_through_the_window() {
         f.name = "Test server".into();
     }
     h.run_ok();
-    h.run_ok();
     h.get_by_label("Sign In").click();
     wait(&mut h, "the refused login", |s| matches!(&s.dialog, Dialog::SignIn(f) if f.error.is_some()));
     shows(&h, "Wrong email or password. Nothing was saved.");
-    picture(&mut h, "sign-in-refused-dark.png");
+    look(&mut h, "sign-in-refused-dark");
     if let Dialog::SignIn(f) = &mut st_mut(&mut h).dialog {
         f.password = password.clone();
     }
+    h.run_ok();
     h.get_by_label("Sign In").click();
     wait(&mut h, "the password sheet", |s| matches!(s.dialog, Dialog::Password { creating: true, .. }));
-    st_mut(&mut h).dialog = Dialog::Password { creating: true, password: "admin pw".into(), again: "admin pw".into(), error: None, then: match &st(&h).dialog {
+    look(&mut h, "choose-password-dark");
+    let then = match &st(&h).dialog {
         Dialog::Password { then, .. } => then.clone(),
         _ => None,
-    } };
+    };
+    st_mut(&mut h).dialog = Dialog::Password { creating: true, password: "admin pw".into(), again: "admin pw".into(), error: None, then };
     h.run_ok();
     h.get_by_label("Save").click();
     wait(&mut h, "the scan against the server", |s| s.phase == Phase::Ready);
@@ -265,8 +402,7 @@ fn live_sign_in_and_upload_a_folder_through_the_window() {
     wait(&mut h, "the upload", |s| matches!(s.phase, Phase::Finished(_)));
     assert_eq!(st(&h).phase, Phase::Finished(None));
     shows(&h, "Done 4");
-    picture(&mut h, "uploaded-dark.png");
-    // The vault holds the sign-in, sealed.
-    let vault = DataDir { root: d.path().join("data") };
-    assert_eq!(vault.open("admin pw").unwrap().current().unwrap().name, "Test server");
+    look(&mut h, "uploaded-dark");
+    // The vault holds the sign-in, locked.
+    assert_eq!(DataDir { root: d.join("data") }.open("admin pw").unwrap().current().unwrap().name, "Test server");
 }

@@ -16,6 +16,7 @@ rfd = "0.18.0"
 [dev-dependencies]
 tempfile = "3"
 getrandom = "0.4.3"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 egui_kittest = { version = "0.37.0", features = ["wgpu", "snapshot"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -1,0 +1,5 @@
+# egui_kittest snapshots of the window (app/tests/window.rs), kept in app/tests/snapshots. Accept a change Herbert
+# approved with UPDATE_SNAPSHOTS=true cargo test -p gallery-syncher --test window.
+output_path = "tests/snapshots"
+threshold = 0.6
+max_failed_pixels = 0

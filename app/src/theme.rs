@@ -72,6 +72,15 @@ fn visuals(dark: bool) -> egui::Visuals {
     v
 }
 
+/// The semibold face: titles, the server's name, the chosen filter, column headings, default buttons.
+pub fn bold_family() -> egui::FontFamily {
+    egui::FontFamily::Name("bold".into())
+}
+
+pub fn bold(size: f32) -> egui::FontId {
+    egui::FontId::new(size, bold_family())
+}
+
 /// Pickers drawn like fields: the content colour with a border, not a button's grey.
 pub fn field_look(ui: &mut egui::Ui) {
     let p = of(ui);
@@ -88,18 +97,25 @@ pub fn install(ctx: &egui::Context) {
     let font = std::fs::read("/System/Library/Fonts/SFNS.ttf").ok();
     #[cfg(not(target_os = "macos"))]
     let font = Some(include_bytes!("../assets/Inter-Regular.ttf").to_vec());
+    let mut fonts = egui::FontDefinitions::default();
     if let Some(bytes) = font {
-        let mut fonts = egui::FontDefinitions::default();
-        fonts.font_data.insert("system".into(), egui::FontData::from_owned(bytes).into());
+        fonts.font_data.insert("system".into(), egui::FontData::from_owned(bytes.clone()).into());
         fonts.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "system".into());
-        // The Mac's menu signs (↩ for Return) live in Apple Symbols, after the main font.
-        #[cfg(target_os = "macos")]
-        if let Ok(symbols) = std::fs::read("/System/Library/Fonts/Apple Symbols.ttf") {
-            fonts.font_data.insert("symbols".into(), egui::FontData::from_owned(symbols).into());
-            fonts.families.entry(egui::FontFamily::Proportional).or_default().push("symbols".into());
-        }
-        ctx.set_fonts(fonts);
+        // The same face at semibold for titles, names and default buttons: SF is a variable font, so its weight is
+        // set rather than read from a second file.
+        let tweak = egui::FontTweak { coords: egui::epaint::text::VariationCoords::new([(b"wght", 600.0)]), ..Default::default() };
+        fonts.font_data.insert("system-bold".into(), egui::FontData::from_owned(bytes).tweak(tweak).into());
     }
+    // The Mac's menu signs (↩ for Return) live in Apple Symbols, after the main font.
+    #[cfg(target_os = "macos")]
+    if let Ok(symbols) = std::fs::read("/System/Library/Fonts/Apple Symbols.ttf") {
+        fonts.font_data.insert("symbols".into(), egui::FontData::from_owned(symbols).into());
+        fonts.families.entry(egui::FontFamily::Proportional).or_default().push("symbols".into());
+    }
+    let mut bold: Vec<String> = fonts.font_data.contains_key("system-bold").then(|| "system-bold".to_string()).into_iter().collect();
+    bold.extend(fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default());
+    fonts.families.insert(bold_family(), bold);
+    ctx.set_fonts(fonts);
     ctx.set_visuals_of(egui::Theme::Dark, visuals(true));
     ctx.set_visuals_of(egui::Theme::Light, visuals(false));
     ctx.all_styles_mut(|style| {
@@ -107,7 +123,7 @@ pub fn install(ctx: &egui::Context) {
         style.text_styles.insert(TextStyle::Body, FontId::new(13.5, Proportional));
         style.text_styles.insert(TextStyle::Button, FontId::new(13.5, Proportional));
         style.text_styles.insert(TextStyle::Small, FontId::new(11.0, Proportional));
-        style.text_styles.insert(TextStyle::Heading, FontId::new(19.0, Proportional));
+        style.text_styles.insert(TextStyle::Heading, FontId::new(17.0, bold_family()));
         style.spacing.item_spacing = egui::vec2(8.0, 6.0);
         style.spacing.button_padding = egui::vec2(10.0, 4.0);
         style.spacing.interact_size.y = 26.0;

@@ -267,7 +267,10 @@ pub struct AppState {
     scan_rx: Option<Receiver<ScanResult>>,
     sign_in_rx: Option<Receiver<SignInReply>>,
     runner: Option<std::thread::JoinHandle<()>>,
-    speed: VecDeque<(Instant, u64)>,
+    /// Bytes moved, sampled every half second, for the speed and time left.
+    pub speed: VecDeque<(Instant, u64)>,
+    /// The clock the speed is measured by (the tests hold it still).
+    pub clock: fn() -> Instant,
 }
 
 impl AppState {
@@ -297,6 +300,7 @@ impl AppState {
             sign_in_rx: None,
             runner: None,
             speed: VecDeque::new(),
+            clock: Instant::now,
         }
     }
 
@@ -460,7 +464,7 @@ impl AppState {
         }
         if let Some(work) = &self.work {
             let bytes = work.job.bytes.load(Ordering::Relaxed);
-            let now = Instant::now();
+            let now = (self.clock)();
             if self.speed.back().is_none_or(|(t, _)| now.duration_since(*t) > Duration::from_millis(500)) {
                 self.speed.push_back((now, bytes));
                 while self.speed.len() > 20 {
@@ -614,7 +618,7 @@ impl AppState {
             Command::BackUp => {
                 if let Some(file) = rfd::FileDialog::new().set_title("Back Up App Data").set_file_name("Gallery Syncher backup.gsbackup").save_file() {
                     self.dialog = match self.data.back_up(&file) {
-                        Ok(()) => Dialog::Message("Backed up".into(), format!("The app's data was saved to {}. The saved sign-ins in it stay sealed by your Administrator Password.", file.display())),
+                        Ok(()) => Dialog::Message("Backed up".into(), format!("The app’s data was saved to {}. The saved servers in it stay locked with your Administrator Password.", file.display())),
                         Err(e) => Dialog::Message("Not backed up".into(), e),
                     };
                 }
@@ -778,7 +782,7 @@ impl AppState {
             return;
         }
         if password.is_empty() {
-            self.dialog = retry("The Administrator Password can't be empty.", then);
+            self.dialog = retry("The Administrator Password can’t be empty.", then);
             return;
         }
         match self.data.open(&password) {
@@ -833,7 +837,7 @@ impl AppState {
         let strong = ui.visuals().strong_text_color();
         let mut job = egui::text::LayoutJob::default();
         let font = FontId::proportional(13.5);
-        job.append(&name, 18.0, egui::TextFormat { font_id: font.clone(), color: strong, ..Default::default() });
+        job.append(&name, 18.0, egui::TextFormat { font_id: theme::bold(13.5), color: strong, ..Default::default() });
         if !state.is_empty() {
             job.append(&state, 10.0, egui::TextFormat::simple(font.clone(), weak));
         }
@@ -860,9 +864,9 @@ impl AppState {
                 ui.separator();
             }
             item(ui, command, Command::SignIn, !running, "Sign In…", "", "Add an Immich server: its address, your email and password.");
-            if let Some(c) = &current {
-                item(ui, command, Command::SignOut(c.clone()), !running, "Sign Out", "", &format!("Sign out of {c} and forget it."));
-            }
+            let c = current.clone().unwrap_or_default();
+            let hover = if c.is_empty() { "Sign out of the server in use and forget it.".to_string() } else { format!("Sign out of {c} and forget it.") };
+            item(ui, command, Command::SignOut(c.clone()), !running && !c.is_empty(), "Sign Out", "", &hover);
         });
         let r = menu.rect;
         let dot = pos2(r.left() + 18.0, r.center().y);
@@ -874,8 +878,8 @@ impl AppState {
         }
         chevron(ui, pos2(r.right() - 18.0, r.center().y), weak);
         let hover = match &self.server_state {
-            ServerState::Lost(_, why) => format!("Which Immich server to use, and whether you're signed in. {why}"),
-            _ => "Which Immich server to use, and whether you're signed in. Choose Sign In… to add one.".into(),
+            ServerState::Lost(_, why) => format!("Which Immich server to use, and whether you’re signed in. {why}"),
+            _ => "Which Immich server to use, and whether you’re signed in. Choose Sign In… to add one.".into(),
         };
         let label = format!("Server: {name} {state}");
         menu.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.trim()));
@@ -893,9 +897,11 @@ impl AppState {
         let (menu, _) = egui::containers::menu::MenuButton::from_button(Button::new("     ").min_size(vec2(34.0, 30.0))).ui(ui, |ui| {
             ui.set_min_width(240.0);
             item(ui, command, Command::Servers, true, "Servers…", "", "Your saved Immich servers: use one, sign in to another, or sign out.");
+            item(ui, command, Command::Servers, false, "Google Account…", "", "Your Google account for Google Photos and Takeout from Drive. It comes with the Google routes.");
             item(ui, command, Command::Settings, true, "Settings…", &key(ui, &SETTINGS), "Light or dark, and where the app keeps its data.");
             ui.separator();
             ui.menu_button("Transfer", |ui| {
+                ui.set_min_width(210.0);
                 item(ui, command, Command::Start, can_start, "Start", &key(ui, &START), "Transfer the ticked files.");
                 let (word, hover) = if paused { ("Resume", "Carry on.") } else { ("Pause", "Let the files in progress finish, then wait.") };
                 item(ui, command, Command::PauseResume, running, word, &key(ui, &PAUSE), hover);
@@ -904,19 +910,21 @@ impl AppState {
                 item(ui, command, Command::RetryFailed, failed && !running, "Retry Failed", &key(ui, &RETRY), "Put every failed file back in the queue.");
             });
             ui.menu_button("Edit", |ui| {
+                ui.set_min_width(210.0);
                 item(ui, command, Command::Find, true, "Find", &key(ui, &FIND), "Show only files whose name contains this text.");
                 item(ui, command, Command::SelectAll, has_list && !running, "Select All", &key(ui, &SELECT_ALL), "Tick every file in the list.");
                 item(ui, command, Command::DeselectAll, has_list && !running, "Deselect All", &key(ui, &DESELECT_ALL), "Untick every file; unticked files are not transferred.");
             });
             ui.menu_button("View", |ui| {
+                ui.set_min_width(210.0);
                 let b = Button::new("Keep on Top").selected(self.settings.keep_on_top).shortcut_text(key(ui, &KEEP_ON_TOP));
                 if ui.add(b).on_hover_text("Keep this window above other windows.").clicked() {
                     *command = Some(Command::KeepOnTop);
                 }
             });
             ui.separator();
-            item(ui, command, Command::BackUp, true, "Back Up App Data…", "", "Save the saved servers (still sealed) and the record of past transfers to one file.");
-            item(ui, command, Command::Restore, !running, "Restore App Data…", "", "Put back the app's data from a backup file, after asking.");
+            item(ui, command, Command::BackUp, true, "Back Up App Data…", "", "Save the saved servers (still locked) and the record of past transfers to one file.");
+            item(ui, command, Command::Restore, !running, "Restore App Data…", "", "Put back the app’s data from a backup file, after asking.");
             ui.separator();
             item(ui, command, Command::Help, true, &format!("{APP_NAME} Help"), &key(ui, &HELP), "How to move photos and videos with this app.");
             item(ui, command, Command::About, true, &format!("About {APP_NAME}"), "", "Version and author.");
@@ -1036,7 +1044,7 @@ impl AppState {
             ("Videos", s.as_ref().map(|s| count(s.videos)), "Videos found at the source."),
             ("Total size", s.as_ref().map(|s| size(s.bytes)), "The size of everything found at the source."),
             ("Already there", s.as_ref().filter(|_| self.phase != Phase::Reading).map(|s| count(s.already_there)), "Files the destination already has; they are skipped."),
-            ("To transfer", s.as_ref().filter(|_| self.phase != Phase::Reading).map(|s| count(s.to_transfer)), "Ticked files the destination doesn't have yet."),
+            ("To transfer", s.as_ref().filter(|_| self.phase != Phase::Reading).map(|s| count(s.to_transfer)), "Ticked files the destination doesn’t have yet."),
         ];
         let gap = 10.0;
         let width = ((ui.available_width() - gap * 4.0) / 5.0).floor();
@@ -1073,14 +1081,14 @@ impl AppState {
                     let n = if i == 0 { total } else { counts[i - 1] };
                     let text = format!("{} {}", f.label(), count(n));
                     let on = self.filter == f;
-                    let galley = ui.painter().layout_no_wrap(text.clone(), FontId::proportional(13.0), ui.visuals().text_color());
+                    let galley = ui.painter().layout_no_wrap(text.clone(), theme::bold(13.0), ui.visuals().text_color());
                     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 22.0, 24.0), Sense::click());
                     if on {
                         ui.painter().rect(rect, 5.0, palette.content, Stroke::new(1.0, palette.separator), egui::StrokeKind::Inside);
                     } else if response.hovered() {
                         ui.painter().rect_filled(rect, 5.0, palette.capsule);
                     }
-                    let font = if on { FontId::new(13.0, egui::FontFamily::Proportional) } else { FontId::proportional(13.0) };
+                    let font = if on { theme::bold(13.0) } else { FontId::proportional(13.0) };
                     let colour = if on { ui.visuals().strong_text_color() } else { ui.visuals().text_color() };
                     ui.painter().text(rect.center(), Align2::CENTER_CENTER, &text, font, colour);
                     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &text));
@@ -1126,7 +1134,7 @@ impl AppState {
         // Heading.
         let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
         let weak = palette.secondary;
-        let font = FontId::proportional(12.5);
+        let font = theme::bold(12.5);
         let name_x = head.left() + 62.0;
         let state_x = head.right() - state_width;
         let size_right = state_x - 24.0;
@@ -1174,8 +1182,9 @@ impl AppState {
                 // Tick box.
                 let box_rect = egui::Rect::from_center_size(pos2(rect.left() + 22.0, cy), vec2(18.0, 18.0));
                 let tick = ui.interact(box_rect, ui.scope_id().with(("tick", n)), Sense::click());
-                tick_box(ui, box_rect, item.selected, !running);
-                tick.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, !running, item.selected, format!("Transfer {}", item.asset.relative)));
+                // Drawn dark even while running, as in the mockup; changes wait until the transfer ends.
+                tick_box(ui, box_rect, item.selected, true);
+                tick.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, !running, item.selected, format!("Transfer {}", item.asset.filename)));
                 if tick.on_hover_text("Transfer this file.").clicked() && !running {
                     let mut items = job.items.lock().unwrap();
                     items[n].selected = !items[n].selected;
@@ -1184,8 +1193,8 @@ impl AppState {
                 let text = ui.visuals().text_color();
                 let name_font = FontId::proportional(13.5);
                 let max_name = (size_right - 70.0 - name_x).max(40.0);
-                let name = ui.painter().layout(item.asset.relative.clone(), name_font.clone(), text, max_name);
-                let name_galley = elide(ui, &item.asset.relative, name_font, text, max_name, name);
+                let name = ui.painter().layout(item.asset.filename.clone(), name_font.clone(), text, max_name);
+                let name_galley = elide(ui, &item.asset.filename, name_font, text, max_name, name);
                 ui.painter().galley(pos2(name_x, cy - name_galley.size().y / 2.0), name_galley, text);
                 ui.painter().text(pos2(size_right, cy), Align2::RIGHT_CENTER, size(item.asset.size), FontId::proportional(13.5), palette.secondary);
                 match &item.status {
@@ -1204,7 +1213,7 @@ impl AppState {
                         ui.painter().galley(pos2(state_x, cy - g.size().y / 2.0), g, colour);
                     }
                 }
-                let label = format!("{}, {}, {}", item.asset.relative, size(item.asset.size), state_words(&item.status, text, text).0);
+                let label = format!("{}, {}, {}", item.asset.filename, size(item.asset.size), state_words(&item.status, text, text).0);
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
                 response.on_hover_ui(|ui| {
                     let mut head = match &item.asset.origin {
@@ -1330,7 +1339,7 @@ impl AppState {
                 let key = keys;
                 let can_start = self.can_start() && self.dialog == Dialog::None;
                 let start = if can_start {
-                    Button::new(RichText::new("Start").color(palette.content).strong()).fill(ui.visuals().strong_text_color())
+                    Button::new(RichText::new("Start").color(palette.content).font(theme::bold(13.5))).fill(ui.visuals().strong_text_color())
                 } else {
                     Button::new("Start")
                 };
@@ -1364,9 +1373,9 @@ impl AppState {
                     ui.heading(if creating { "Choose an Administrator Password" } else { "Unlock Saved Servers" });
                     ui.add_space(6.0);
                     ui.label(if creating {
-                        "Saved sign-ins are sealed with this password in the app's own vault, never in the Keychain. You'll type it when the app starts."
+                        "It locks your saved servers inside the app (never in the Keychain). You type it when the app starts."
                     } else {
-                        "Type the Administrator Password that seals your saved Immich sign-ins."
+                        "Type the Administrator Password you chose, to use your saved servers."
                     });
                     ui.add_space(10.0);
                     ui.label("Administrator Password");
@@ -1389,7 +1398,7 @@ impl AppState {
                     }
                     ui.add_space(14.0);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if default_button(ui, if creating { "Save" } else { "Unlock" }, true).on_hover_text(if creating { "Seal the saved sign-ins with this password." } else { "Open the saved servers." }).clicked() || enter {
+                        if default_button(ui, if creating { "Save" } else { "Unlock" }, true).on_hover_text(if creating { "Lock the saved servers with this password." } else { "Open the saved servers." }).clicked() || enter {
                             ok = true;
                         }
                         let hover = if then.is_some() { "Close without saving the sign-in." } else { "Carry on without the saved servers." };
@@ -1449,15 +1458,15 @@ impl AppState {
                     }
                     ui.add_space(6.0);
                     ui.label("Name");
-                    let name = ui.add(egui::TextEdit::singleline(&mut form.name).hint_text("Filled from the server's address").desired_width(f32::INFINITY));
+                    let name = ui.add(egui::TextEdit::singleline(&mut form.name).hint_text("Filled from the server’s address").desired_width(f32::INFINITY));
                     name.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Name"));
                     name.on_hover_text("The name the server is listed under in the app.");
                     ui.add_space(8.0);
-                    let trust = ui.checkbox(&mut form.trust, "Trust this server's self-signed certificate");
+                    let trust = ui.checkbox(&mut form.trust, "Trust this server’s self-signed certificate");
                     if trust.changed() {
                         check = true;
                     }
-                    trust.on_hover_text("Accept this server's own certificate. Only do this for a server you run yourself.");
+                    trust.on_hover_text("Accept this server’s own certificate. Only do this for a server you run yourself.");
                     if form.trust {
                         ui.label(RichText::new("Anyone between you and this server could read what is sent. Use it only on your own network.").color(theme::of(ui).secondary).small());
                     }
@@ -1610,13 +1619,13 @@ impl AppState {
                 let closed = modal(ui, "restore", 420.0, |ui| {
                     ui.heading("Restore App Data?");
                     ui.add_space(8.0);
-                    ui.label(format!("The saved servers and the record of past transfers will be replaced by the ones in {}. The saved servers then open with the Administrator Password they were sealed with.", file.display()));
+                    ui.label(format!("The saved servers and the record of past transfers will be replaced by the ones in {}. The saved servers then open with the Administrator Password they were locked with.", file.display()));
                     ui.add_space(14.0);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(Button::new("Restore").min_size(vec2(84.0, 28.0))).on_hover_text("Replace the app's data with the backup.").clicked() {
+                        if ui.add(Button::new("Restore").min_size(vec2(84.0, 28.0))).on_hover_text("Replace the app’s data with the backup.").clicked() {
                             go = true;
                         }
-                        if default_button(ui, "Cancel", true).on_hover_text("Keep the app's data as it is.").clicked() {
+                        if default_button(ui, "Cancel", true).on_hover_text("Keep the app’s data as it is.").clicked() {
                             next = Dialog::None;
                         }
                     });
@@ -1865,14 +1874,18 @@ fn fine(ui: &mut egui::Ui, text: &str) {
 /// The sheet's default button: filled with the text colour.
 fn default_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> egui::Response {
     let palette = theme::of(ui);
-    let b = if enabled { Button::new(RichText::new(label).color(palette.content).strong()).fill(ui.visuals().strong_text_color()) } else { Button::new(label) };
+    let b = if enabled { Button::new(RichText::new(label).color(palette.content).font(theme::bold(13.5))).fill(ui.visuals().strong_text_color()) } else { Button::new(label) };
     ui.add_enabled(enabled, b.min_size(vec2(84.0, 28.0)))
 }
 
 /// A sheet over the window. Returns whether it was dismissed (Esc or a click outside).
 fn modal(ui: &mut egui::Ui, id: &'static str, width: f32, add: impl FnOnce(&mut egui::Ui)) -> bool {
-    let frame = egui::Frame::popup(ui.style()).inner_margin(20);
+    // A Mac sheet: it hangs from the top of the window, square at the top, rounded at the bottom.
+    let r = ui.visuals().window_corner_radius.se;
+    let frame = egui::Frame::popup(ui.style()).inner_margin(egui::Margin { left: 22, right: 22, top: 18, bottom: 20 }).corner_radius(egui::CornerRadius { nw: 0, ne: 0, sw: r, se: r });
+    let area = egui::Modal::default_area(egui::Id::unique(id)).anchor(Align2::CENTER_TOP, vec2(0.0, 0.0));
     egui::Modal::new(egui::Id::unique(id))
+        .area(area)
         .frame(frame)
         .show(ui.ctx(), |ui| {
             ui.set_width(width);
@@ -1881,19 +1894,22 @@ fn modal(ui: &mut egui::Ui, id: &'static str, width: f32, add: impl FnOnce(&mut 
         .should_close()
 }
 
-/// The header's 📌 Keep on Top, a pin drawn so it needs no font; highlighted while it is on.
+/// The header's 📌 Keep on Top: an upright outline push pin, drawn so it needs no font; highlighted while on.
 fn pin_button(ui: &mut egui::Ui, on: bool, shortcut: &str) -> egui::Response {
-    let response = ui.add(Button::new("     ").selected(on).min_size(vec2(34.0, 30.0)));
+    let fill = if on { ui.visuals().selection.bg_fill } else { ui.visuals().widgets.inactive.weak_bg_fill };
+    let response = ui.add(Button::new("     ").fill(fill).min_size(vec2(34.0, 30.0)));
     let color = if on { ui.visuals().selection.stroke.color } else { ui.visuals().widgets.inactive.fg_stroke.color };
     let c = response.rect.center();
-    let (dx, dy) = (std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2);
-    let along = |t: f32| c + vec2(t * dx, -t * dy);
-    let across = vec2(dy, dx);
-    let stroke = Stroke::new(1.5, color);
-    let painter = ui.painter();
-    painter.circle_filled(along(4.2), 3.6, color);
-    painter.line_segment([along(0.8) - across * 4.2, along(0.8) + across * 4.2], stroke);
-    painter.line_segment([along(0.8), along(-7.4)], stroke);
+    let stroke = Stroke::new(1.4, color);
+    let p = ui.painter();
+    // Head, body narrowing to a collar, the collar, and the needle.
+    p.line_segment([c + vec2(-4.0, -7.5), c + vec2(4.0, -7.5)], stroke);
+    p.line_segment([c + vec2(-2.5, -7.5), c + vec2(-2.5, -2.0)], stroke);
+    p.line_segment([c + vec2(2.5, -7.5), c + vec2(2.5, -2.0)], stroke);
+    p.line_segment([c + vec2(-2.5, -2.0), c + vec2(-5.5, 1.5)], stroke);
+    p.line_segment([c + vec2(2.5, -2.0), c + vec2(5.5, 1.5)], stroke);
+    p.line_segment([c + vec2(-5.5, 1.5), c + vec2(5.5, 1.5)], stroke);
+    p.line_segment([c + vec2(0.0, 1.5), c + vec2(0.0, 8.0)], stroke);
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, "Keep on Top"));
     response.on_hover_text(format!("Keep this window above other windows. ({shortcut})"))
 }

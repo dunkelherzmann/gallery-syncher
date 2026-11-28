@@ -7,6 +7,7 @@ pub mod immich_route;
 pub mod route;
 pub mod state;
 pub mod store;
+pub mod takeout_match;
 pub mod transfer;
 pub mod vault;
 pub mod xmp;
