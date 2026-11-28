@@ -176,3 +176,45 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
     }
     out
 }
+
+#[test]
+fn live_albums_and_the_mcp_server_answer_from_the_test_server() {
+    use std::io::{BufRead, BufReader, Write};
+    let Some((url, email, password)) = test_server() else {
+        eprintln!("no scripts/hosts.env: live test skipped");
+        return;
+    };
+    let d = tempfile::tempdir().unwrap();
+    let o = gs(d.path(), &["login", &url, "--email", &email, "--name", "Test"], &[("IMMICH_PASSWORD", password.as_str())]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let o = gs(d.path(), &["albums", "--json"], &[]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(json(&o)["albums"].is_array());
+
+    // The MCP server, as an AI app drives it: one JSON-RPC message per line.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_gallery-syncher"))
+        .arg("mcp")
+        .env("GALLERY_SYNCHER_DATA", d.path())
+        .env("GALLERY_SYNCHER_PASSWORD", "admin-test")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let mut ask = |msg: Value| -> Value {
+        writeln!(input, "{msg}").unwrap();
+        let mut line = String::new();
+        output.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    };
+    let init = ask(serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } } }));
+    assert_eq!(init["result"]["serverInfo"]["name"], "gallery-syncher");
+    let call = ask(serde_json::json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "suggest_albums", "arguments": {} } }));
+    assert_ne!(call["result"]["isError"], true, "{call}");
+    assert!(call["result"]["structuredContent"]["result"].is_array());
+    let unknown = ask(serde_json::json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "create_albums", "arguments": { "names": ["No such album"] } } }));
+    assert_eq!(unknown["result"]["isError"], true);
+    drop(input);
+    assert!(child.wait().unwrap().success());
+}

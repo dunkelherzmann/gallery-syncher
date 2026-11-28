@@ -1,5 +1,6 @@
 //! Gallery Syncher's core: sources, destinations and the transfer between them (SPECIFICATION.md).
 
+pub mod albums;
 pub mod asset;
 pub mod folder;
 pub mod immich;

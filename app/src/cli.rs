@@ -40,6 +40,10 @@ Commands:
                                original of each edited photo), takeout:<archive>,<archive> (a source only).
                                scan takes --from and --to the same way.
   status                       The current server, whether you're signed in, and what the app remembers.
+  albums                       The automatic albums the current server's photos suggest (trips and events).
+                               albums create [--name <name>]... makes them (all when no name is given), marked
+                               “Made by Gallery Syncher”; albums skip --name <name> stops suggesting one.
+  mcp                          Serve the same to an AI app (Claude Code and others) over MCP on stdin/stdout.
 
 Every command takes --json for output a program can read. Moving commands take --limit <n> to move only
 the first n files.
@@ -60,10 +64,12 @@ struct Args {
     to: Option<String>,
     /// Only the first N files (to try a route on a few).
     limit: Option<usize>,
+    /// Album names (`albums create`, `albums skip`).
+    names: Vec<String>,
 }
 
 fn parse(args: Vec<String>) -> Result<Args, String> {
-    let mut a = Args { command: String::new(), positional: vec![], json: false, email: None, name: None, trust: false, albums: vec![], from: None, to: None, limit: None };
+    let mut a = Args { command: String::new(), positional: vec![], json: false, email: None, name: None, trust: false, albums: vec![], from: None, to: None, limit: None, names: vec![] };
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         let mut value = |flag: &str| it.next().ok_or_else(|| format!("{flag} needs a value."));
@@ -71,7 +77,11 @@ fn parse(args: Vec<String>) -> Result<Args, String> {
             "--json" => a.json = true,
             "--trust" => a.trust = true,
             "--email" => a.email = Some(value("--email")?),
-            "--name" => a.name = Some(value("--name")?),
+            // A server's name for login; an album's (repeatable) for albums.
+            "--name" => {
+                let v = value("--name")?;
+                if a.command == "albums" { a.names.push(v) } else { a.name = Some(v) }
+            }
             "--album" => a.albums.push(value("--album")?),
             "--from" => a.from = Some(value("--from")?),
             "--to" => a.to = Some(value("--to")?),
@@ -89,7 +99,7 @@ fn parse(args: Vec<String>) -> Result<Args, String> {
 }
 
 /// A failure: the message and the exit code (1 for errors, 2 for wrong usage).
-struct Fail(String, i32);
+pub(crate) struct Fail(pub(crate) String, pub(crate) i32);
 
 impl From<String> for Fail {
     fn from(s: String) -> Fail {
@@ -143,6 +153,8 @@ fn dispatch(a: Args) -> Out {
         "logout" => logout(&data, &a),
         "use" => use_server(&data, &a),
         "status" => status(&data, &a),
+        "albums" => auto_albums(&data, &a),
+        "mcp" => crate::mcp::serve(&data).map(|_| (json!(null), String::new(), 0)).map_err(|e| Fail(e, 1)),
         "scan" | "transfer" | "upload" | "download" | "import-takeout" | "photos-to-immich" | "immich-to-photos" => {
             let (from, to) = route_of(&a)?;
             move_files(&data, &a, from, to, a.command == "scan")
@@ -339,19 +351,59 @@ fn status_word(s: &Status) -> (&'static str, Option<String>) {
     }
 }
 
-fn move_files(data: &DataDir, a: &Args, from: Place, to: Place, scan_only: bool) -> Out {
-    let server = if from.needs_server() || to.needs_server() {
-        if !data.has_vault() {
-            return Err(Fail(route::NOT_SIGNED_IN.into(), 1));
+/// The current saved server, signed in.
+pub(crate) fn current_server(data: &DataDir) -> Result<Server, Fail> {
+    if !data.has_vault() {
+        return Err(Fail(route::NOT_SIGNED_IN.into(), 1));
+    }
+    let (_, secrets) = unlock(data)?;
+    let saved = secrets.current().ok_or_else(|| Fail(route::NOT_SIGNED_IN.into(), 1))?.clone();
+    let s = connect(&saved)?;
+    s.me().map_err(|_| Fail(format!("The sign-in to {} has ended. Sign in again with gallery-syncher login.", saved.name), 1))?;
+    Ok(s)
+}
+
+/// `albums`: the automatic albums the current server's photos suggest; `albums create [--name N]...` makes them
+/// (all when no name is given); `albums skip --name N` turns one down for good.
+fn auto_albums(data: &DataDir, a: &Args) -> Out {
+    let server = current_server(data)?;
+    let mut state = State::load(&data.state())?;
+    let plan = gs_core::albums::plan(&server, &state)?;
+    let named = |p: &gs_core::albums::Planned| a.names.is_empty() || a.names.contains(&p.suggestion.name);
+    match a.positional.first().map(String::as_str) {
+        None => {
+            let text = if plan.is_empty() {
+                "No new albums to suggest.".to_string()
+            } else {
+                plan.iter().map(album_line).collect::<Vec<_>>().join("\n")
+            };
+            Ok((json!({ "albums": plan }), text, 0))
         }
-        let (_, secrets) = unlock(data)?;
-        let saved = secrets.current().ok_or_else(|| Fail(route::NOT_SIGNED_IN.into(), 1))?.clone();
-        let s = connect(&saved)?;
-        s.me().map_err(|_| Fail(format!("The sign-in to {} has ended. Sign in again with gallery-syncher login.", saved.name), 1))?;
-        Some(s)
-    } else {
-        None
-    };
+        Some("create") => {
+            let chosen: Vec<_> = plan.iter().filter(|p| named(p)).cloned().collect();
+            let ids = gs_core::albums::create(&server, &chosen)?;
+            let text = format!("Made or added to {} album{}.", ids.len(), if ids.len() == 1 { "" } else { "s" });
+            Ok((json!({ "created": chosen.iter().map(|p| &p.suggestion.name).collect::<Vec<_>>(), "album_ids": ids }), text, 0))
+        }
+        Some("skip") if !a.names.is_empty() => {
+            for n in &a.names {
+                state.decline(&format!("immich:{}", server.api), n);
+            }
+            state.save()?;
+            Ok((json!({ "skipped": a.names }), format!("Won't suggest {} again.", a.names.join(", ")), 0))
+        }
+        Some(other) => Err(usage(format!("albums takes create or skip --name <name>, not \"{other}\"."))),
+    }
+}
+
+fn album_line(p: &gs_core::albums::Planned) -> String {
+    let s = &p.suggestion;
+    let what = if p.existing.is_some() { format!("{} new photos for it", p.new_photos) } else { format!("{} photos", p.new_photos) };
+    format!("{:?}: {} ({what}, {} to {})", s.kind, s.name, s.first, s.last)
+}
+
+fn move_files(data: &DataDir, a: &Args, from: Place, to: Place, scan_only: bool) -> Out {
+    let server = if from.needs_server() || to.needs_server() { Some(current_server(data)?) } else { None };
     let source = route::source(&from, server.as_ref())?;
     let dest = route::destination(&to, server.as_ref(), &data.scratch())?;
     let state = Arc::new(Mutex::new(State::load(&data.state())?));

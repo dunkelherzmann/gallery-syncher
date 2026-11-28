@@ -20,6 +20,9 @@ struct Data {
     hashes: BTreeMap<String, Hashed>,
     /// Destination key (server URL, folder path…) → SHA-1 → the id or path it has there.
     sent: BTreeMap<String, BTreeMap<String, String>>,
+    /// Server key → names of automatic albums the user turned down (not offered again).
+    #[serde(default)]
+    declined: BTreeMap<String, std::collections::BTreeSet<String>>,
 }
 
 /// The state file, loaded once and saved after changes.
@@ -83,6 +86,16 @@ impl State {
     pub fn remember_sha1(&mut self, key: &str, size: u64, modified: i64, sha1: &str) {
         self.data.hashes.insert(key.to_string(), Hashed { size, modified, sha1: sha1.to_string() });
         self.dirty = true;
+    }
+
+    /// An automatic album the user turned down on this server: not offered again.
+    pub fn decline(&mut self, server: &str, name: &str) {
+        self.data.declined.entry(server.to_string()).or_default().insert(name.to_string());
+        self.dirty = true;
+    }
+
+    pub fn declined(&self, server: &str, name: &str) -> bool {
+        self.data.declined.get(server).is_some_and(|s| s.contains(name))
     }
 
     /// Where this SHA-1 went at this destination, if it was sent before.

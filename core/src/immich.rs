@@ -40,6 +40,7 @@ pub struct Album {
     pub id: String,
     pub name: String,
     pub count: u64,
+    pub description: String,
 }
 
 /// What `bulk-upload-check` says about one file.
@@ -363,13 +364,19 @@ impl Server {
                 id: a.get("id").and_then(Value::as_str).unwrap_or_default().to_string(),
                 name: a.get("albumName").and_then(Value::as_str).unwrap_or_default().to_string(),
                 count: a.get("assetCount").and_then(Value::as_u64).unwrap_or(0),
+                description: a.get("description").and_then(Value::as_str).unwrap_or_default().to_string(),
             })
             .collect())
     }
 
     /// Makes an album (`POST /albums`) and returns its id.
     pub fn create_album(&self, name: &str) -> Result<String, String> {
-        let v: Value = self.post("/albums").send_json(json!({ "albumName": name })).map_err(explain)?.into_json().map_err(|e| e.to_string())?;
+        self.create_album_described(name, "")
+    }
+
+    /// Makes an album with a description (automatic albums are marked "Made by Gallery Syncher").
+    pub fn create_album_described(&self, name: &str, description: &str) -> Result<String, String> {
+        let v: Value = self.post("/albums").send_json(json!({ "albumName": name, "description": description })).map_err(explain)?.into_json().map_err(|e| e.to_string())?;
         v.get("id").and_then(Value::as_str).map(str::to_string).ok_or_else(|| "The server made no album.".into())
     }
 
@@ -428,6 +435,11 @@ pub struct RemoteAsset {
     pub hidden: bool,
     /// In the server's archive.
     pub archived: bool,
+    /// The place Immich worked out from the GPS position.
+    pub city: Option<String>,
+    pub country: Option<String>,
+    /// The capture time on the camera's own clock (Immich's `localDateTime`, local time labelled UTC).
+    pub local: Option<chrono::NaiveDateTime>,
 }
 
 impl RemoteAsset {
@@ -460,6 +472,9 @@ impl RemoteAsset {
             live_video_id: s("livePhotoVideoId").map(str::to_string),
             hidden: s("visibility") == Some("hidden"),
             archived: s("visibility") == Some("archive"),
+            city: exif.and_then(|e| e.get("city")).and_then(Value::as_str).filter(|c| !c.is_empty()).map(str::to_string),
+            country: exif.and_then(|e| e.get("country")).and_then(Value::as_str).filter(|c| !c.is_empty()).map(str::to_string),
+            local: date("localDateTime").map(|d| d.naive_utc()),
         })
     }
 
