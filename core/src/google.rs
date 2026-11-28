@@ -5,7 +5,7 @@
 
 use crate::asset::{Asset, Kind};
 use crate::store::GoogleAccount;
-use crate::transfer::{Destination, Item};
+use crate::transfer::{Destination, Item, Sent};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -403,17 +403,17 @@ impl Destination for GooglePhotosDestination {
         Ok(())
     }
 
-    fn put(&self, asset: &Asset, file: &Path, _live_video: Option<&str>, progress: &Arc<AtomicU64>) -> Result<String, String> {
+    fn put(&self, asset: &Asset, file: &Path, _live_video: Option<&str>, progress: &Arc<AtomicU64>) -> Result<Sent, String> {
         // A Live Photo's video has no place of its own in Google Photos: it is left out, the still goes.
         if asset.is_live_video && asset.kind == Kind::Video {
-            return Ok("skipped:live-video".into());
+            return Ok(Sent::new("skipped:live-video"));
         }
         let token = self.google.upload_bytes(file, &asset.filename, progress)?;
         let album = match asset.albums.first() {
             Some(t) => Some(self.album(t)?),
             None => None,
         };
-        self.google.create_item(&token, &asset.filename, asset.description.as_deref(), album.as_deref())
+        self.google.create_item(&token, &asset.filename, asset.description.as_deref(), album.as_deref()).map(Sent::new)
     }
 }
 
@@ -511,7 +511,7 @@ mod tests {
         asset.albums = vec!["Beach 2019".into()];
         asset.favorite = true;
         let p = Arc::new(AtomicU64::new(0));
-        assert_eq!(dest.put(&asset, &file, None, &p).unwrap(), "item-1");
+        assert_eq!(dest.put(&asset, &file, None, &p).unwrap(), Sent::new("item-1"));
         assert_eq!(p.load(Ordering::Relaxed), 10, "bytes counted");
         assert_eq!(dest.drops(&[asset]), vec!["Google Photos can't receive favourites.".to_string()]);
         let seen = h.join().unwrap();

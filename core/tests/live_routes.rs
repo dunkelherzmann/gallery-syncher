@@ -129,3 +129,48 @@ fn a_takeout_zip_reaches_immich_with_its_album_date_place_and_favourite() {
     let l = a.location.expect("place from the JSON, through the sidecar");
     assert!((l.latitude - 9.9333).abs() < 0.01 && (l.longitude + 84.0833).abs() < 0.01, "{l:?}");
 }
+
+/// Like iCloud Photos: a source that can't hash before sending, so only the server's "duplicate" answer can tell.
+struct NoHash(FolderSource);
+
+impl transfer::Source for NoHash {
+    fn describe(&self) -> String {
+        self.0.describe()
+    }
+    fn list(&self) -> Result<Vec<gs_core::asset::Asset>, String> {
+        self.0.list()
+    }
+    fn sha1(&self, _: &gs_core::asset::Asset, _: &Mutex<State>) -> Option<String> {
+        None
+    }
+    fn fetch(&self, a: &gs_core::asset::Asset, scratch: &std::path::Path, p: &Arc<std::sync::atomic::AtomicU64>) -> Result<std::path::PathBuf, String> {
+        self.0.fetch(a, scratch, p)
+    }
+}
+
+/// Bug: from iCloud Photos nothing was ever "Already there": the server's "duplicate" answer was counted as Done.
+#[test]
+fn a_file_the_server_already_has_is_already_there_even_unhashed() {
+    let Some(t) = live_immich::test_server() else {
+        eprintln!("no scripts/hosts.env: live test skipped");
+        return;
+    };
+    let mut server = Server::connect(&t.url, false).unwrap();
+    server.login(&t.email, &t.password).unwrap();
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    live_immich::unique_jpeg(&src, "twice.jpg");
+    let source: Arc<dyn transfer::Source> = Arc::new(NoHash(FolderSource::new(&src, Some(server.media_types().unwrap()))));
+    let dest: Arc<dyn transfer::Destination> = Arc::new(ImmichDestination { server: server.clone(), scratch: d.path().join("scratch") });
+    let mut ids = Vec::new();
+    for (round, want) in [Status::Done, Status::AlreadyThere].into_iter().enumerate() {
+        let state = Arc::new(Mutex::new(State::load(&d.path().join(format!("state{round}.json"))).unwrap()));
+        let job = Job::new(transfer::plan(&*source).unwrap());
+        transfer::check(&job, &*source, &*dest, &state).unwrap();
+        transfer::run(job.clone(), source.clone(), dest.clone(), state, d.path().join("scratch"));
+        assert_eq!(statuses(&job), vec![want], "round {round}");
+        ids.push(job.items.lock().unwrap()[0].sent_as.clone().unwrap());
+    }
+    assert_eq!(ids[0], ids[1], "the copy the server already had");
+}

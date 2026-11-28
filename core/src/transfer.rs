@@ -51,6 +51,21 @@ pub trait Source: Send + Sync {
     fn fetch(&self, asset: &Asset, scratch: &Path, progress: &Arc<AtomicU64>) -> Result<PathBuf, String>;
 }
 
+/// What a destination made of one file: its name for it, and whether it already had it (Immich answers
+/// "duplicate" for a file it holds, which is the only check a source that can't hash first, like iCloud Photos, gets).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sent {
+    pub id: String,
+    pub already_there: bool,
+}
+
+impl Sent {
+    /// A file the destination took as new.
+    pub fn new(id: impl Into<String>) -> Sent {
+        Sent { id: id.into(), already_there: false }
+    }
+}
+
 /// A destination: where assets go.
 pub trait Destination: Send + Sync {
     fn describe(&self) -> String;
@@ -63,7 +78,7 @@ pub trait Destination: Send + Sync {
     /// Marks the items it already has as `AlreadyThere` (setting `sent_as`).
     fn check(&self, items: &mut [Item]) -> Result<(), String>;
     /// Sends one asset whose bytes are in `file`. `live_video` is what its Live Photo video was sent as.
-    fn put(&self, asset: &Asset, file: &Path, live_video: Option<&str>, progress: &Arc<AtomicU64>) -> Result<String, String>;
+    fn put(&self, asset: &Asset, file: &Path, live_video: Option<&str>, progress: &Arc<AtomicU64>) -> Result<Sent, String>;
     /// After everything: albums and anything else done once.
     fn finish(&self, _items: &[Item]) -> Result<(), String> {
         Ok(())
@@ -265,12 +280,12 @@ fn send_one(
             r
         })();
         match result {
-            Ok(id) => {
+            Ok(Sent { id, already_there }) => {
                 if let Some(s) = &sha1 {
                     state.lock().unwrap().record_sent(&dest.key(), s, &id);
                 }
                 let mut items = job.items.lock().unwrap();
-                items[i].status = Status::Done;
+                items[i].status = if already_there { Status::AlreadyThere } else { Status::Done };
                 items[i].sent_as = Some(id.clone());
                 return Some(id);
             }

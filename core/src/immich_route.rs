@@ -4,7 +4,7 @@
 use crate::asset::{Asset, Kind, Origin};
 use crate::immich::{RemoteAsset, Server};
 use crate::state::{base64_to_hex, State};
-use crate::transfer::{Destination, Item, Source, Status};
+use crate::transfer::{Destination, Item, Sent, Source, Status};
 use crate::xmp;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -151,7 +151,7 @@ impl Destination for ImmichDestination {
         Ok(())
     }
 
-    fn put(&self, asset: &Asset, file: &Path, live_video: Option<&str>, progress: &Arc<AtomicU64>) -> Result<String, String> {
+    fn put(&self, asset: &Asset, file: &Path, live_video: Option<&str>, progress: &Arc<AtomicU64>) -> Result<Sent, String> {
         let mut a = asset.clone();
         let mut made = None;
         if a.sidecar.is_none() && (a.location.is_some() || a.description.is_some()) && !matches!(a.origin, Origin::Immich(_)) {
@@ -165,7 +165,8 @@ impl Destination for ImmichDestination {
         if let Some(p) = made {
             let _ = std::fs::remove_file(p);
         }
-        Ok(r?.id)
+        let up = r?;
+        Ok(Sent { id: up.id, already_there: up.duplicate })
     }
 
     /// Puts what was sent into albums of the same names, making the ones that are missing.

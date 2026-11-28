@@ -4,7 +4,7 @@
 use crate::asset::{self, Asset, Kind, Origin};
 use crate::immich::MediaTypes;
 use crate::state::{sha1_file, State};
-use crate::transfer::{Destination, Item, Source, Status};
+use crate::transfer::{Destination, Item, Sent, Source, Status};
 use crate::xmp;
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
@@ -196,7 +196,7 @@ impl Destination for FolderDestination {
         Ok(())
     }
 
-    fn put(&self, a: &Asset, file: &Path, _live: Option<&str>, progress: &Arc<AtomicU64>) -> Result<String, String> {
+    fn put(&self, a: &Asset, file: &Path, _live: Option<&str>, progress: &Arc<AtomicU64>) -> Result<Sent, String> {
         let dir = self.dir_for(a);
         std::fs::create_dir_all(&dir).map_err(|e| format!("Can't make {}: {e}", dir.display()))?;
         let target = free_name(&dir, &a.filename);
@@ -221,7 +221,7 @@ impl Destination for FolderDestination {
                 let _ = f.set_modified(ft);
             }
         }
-        Ok(target.to_string_lossy().into())
+        Ok(Sent::new(target.to_string_lossy()))
     }
 }
 
@@ -259,12 +259,12 @@ mod tests {
         a.albums = vec!["Beach: 2019".into()];
         a.taken = Some(DateTime::parse_from_rfc3339("2019-08-03T10:20:30Z").unwrap().with_timezone(&Utc));
         let p = Arc::new(AtomicU64::new(0));
-        let first = dest.put(&a, &src, None, &p).unwrap();
+        let first = dest.put(&a, &src, None, &p).unwrap().id;
         assert!(first.ends_with("Beach_ 2019/src.jpg"), "{first}");
         assert!(Path::new(&format!("{first}.xmp")).is_file());
         let mtime: DateTime<Utc> = std::fs::metadata(&first).unwrap().modified().unwrap().into();
         assert_eq!(mtime, a.taken.unwrap());
-        let second = dest.put(&a, &src, None, &p).unwrap();
+        let second = dest.put(&a, &src, None, &p).unwrap().id;
         assert!(second.ends_with("src (1).jpg"));
         let mut items = vec![Item { asset: a, selected: true, status: Status::Waiting, sha1: None, sent_as: None }];
         dest.check(&mut items).unwrap();

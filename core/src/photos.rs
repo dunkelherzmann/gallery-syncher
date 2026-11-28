@@ -9,7 +9,7 @@
 
 use crate::asset::{Asset, Kind, Origin};
 use crate::state::State;
-use crate::transfer::{Destination, Item, Source, Status};
+use crate::transfer::{Destination, Item, Sent, Source, Status};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -476,13 +476,13 @@ impl Destination for PhotosDestination {
         Ok(())
     }
 
-    fn put(&self, asset: &Asset, file: &Path, live_video: Option<&str>, progress: &Arc<AtomicU64>) -> Result<String, String> {
+    fn put(&self, asset: &Asset, file: &Path, live_video: Option<&str>, progress: &Arc<AtomicU64>) -> Result<Sent, String> {
         if asset.is_live_video {
             // Kept until its still arrives: Photos takes a Live Photo's two files in one import.
             std::fs::create_dir_all(&self.scratch).map_err(|e| e.to_string())?;
             let keep = self.scratch.join(format!("{}-{}", std::process::id(), asset.filename));
             std::fs::copy(file, &keep).map_err(|e| e.to_string())?;
-            return Ok(format!("{PENDING}{}", keep.display()));
+            return Ok(Sent::new(format!("{PENDING}{}", keep.display())));
         }
         let paired = live_video.and_then(|v| v.strip_prefix(PENDING)).map(PathBuf::from);
         let r = kit::import(&kit::Import {
@@ -503,7 +503,7 @@ impl Destination for PhotosDestination {
         for a in &asset.albums {
             albums.entry(a.clone()).or_default().push(id.clone());
         }
-        Ok(id)
+        Ok(Sent::new(id))
     }
 
     fn finish(&self, items: &[Item]) -> Result<(), String> {

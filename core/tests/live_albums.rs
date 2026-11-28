@@ -34,7 +34,7 @@ fn upload(server: &Server, dir: &std::path::Path, name: &str, when: chrono::Date
     };
     let dest = gs_core::immich_route::ImmichDestination { server: server.clone(), scratch: dir.join("sidecars") };
     use gs_core::transfer::Destination;
-    dest.put(&asset, &path, None, &Arc::new(AtomicU64::new(0))).unwrap()
+    dest.put(&asset, &path, None, &Arc::new(AtomicU64::new(0))).unwrap().id
 }
 
 #[test]
