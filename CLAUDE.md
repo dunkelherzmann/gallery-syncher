@@ -26,6 +26,8 @@ findings fnd_1–17).
 - Server quirk: with `sidecarData`, don't send the `filename` field (the server checks the sidecar's type against it).
 - Herbert's rule (2026-11-28): the receiving end decides what it already has (Immich's checksum check or its
   "duplicate" answer). Never skip a file from the app's own memory of past sends: that risks false positives.
+  Exceptions he chose: Google Photos (it shows the app only what the app made) and iCloud Photos as destination
+  (PhotoKit can't be asked by checksum) keep the app's record, or every rerun would send everything again.
 - Field formats change between Immich majors (3.x wants `duration` as whole ms, older "H:MM:SS.fff"): check the
   server's own `GET /api/spec.json` and branch on `version.major`.
 - Also done: `core/src/photos.rs` (PhotoKit source and destination; Live pairs, edited originals, albums;
