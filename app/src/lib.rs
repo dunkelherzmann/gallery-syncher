@@ -8,6 +8,7 @@ pub const APP_NAME: &str = "Gallery Syncher";
 pub const VERSION: &str = env!("GS_VERSION");
 pub const TAGLINE: &str = "Moves photos and videos, with their metadata, between a folder, Immich, iCloud Photos and Google Photos.";
 pub const AUTHOR: &str = "dunkelherzmann";
+pub const ICON_PNG: &[u8] = include_bytes!("../assets/icon-256.png");
 
 /// Keep on Top also floats the window over other apps' full-screen windows and on every desktop.
 #[cfg(target_os = "macos")]

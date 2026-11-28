@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Gallery Syncher: a photo, with the copies flowing from one place to another around it.
+       macOS icon grid: an 824-pt rounded square centred on a 1024 canvas. Same family as Herb's Cash Flow. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5AA9F0"/>
+      <stop offset="0.5" stop-color="#2F7FD6"/>
+      <stop offset="1" stop-color="#1D5BA8"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E6EEF7"/>
+    </linearGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9FD3FF"/>
+      <stop offset="1" stop-color="#D9EEFF"/>
+    </linearGradient>
+    <linearGradient id="hill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4FB06E"/>
+      <stop offset="1" stop-color="#2E8A4C"/>
+    </linearGradient>
+    <linearGradient id="arrow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E3EFFB"/>
+    </linearGradient>
+  </defs>
+  <!-- Tile with the dark blue rim -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <rect x="106" y="106" width="812" height="812" rx="179" fill="none" stroke="#0F3566" stroke-opacity="0.55" stroke-width="12"/>
+  <rect x="116" y="116" width="792" height="792" rx="170" fill="none" stroke="#FFFFFF" stroke-opacity="0.2" stroke-width="3"/>
+
+  <!-- Flow: an arrow along the top, one along the bottom -->
+  <path d="M262 420 A262 262 0 0 1 708 304" fill="none" stroke="url(#arrow)" stroke-width="44" stroke-linecap="round"/>
+  <path d="M756 250 L770 384 L640 352 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="18" stroke-linejoin="round"/>
+  <path d="M762 604 A262 262 0 0 1 316 720" fill="none" stroke="url(#arrow)" stroke-width="44" stroke-linecap="round"/>
+  <path d="M268 774 L254 640 L384 672 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="18" stroke-linejoin="round"/>
+
+  <!-- The photo: a white print with sky, sun and hills -->
+  <rect x="338" y="372" width="348" height="280" rx="26" fill="url(#paper)" stroke="#0F3566" stroke-opacity="0.3" stroke-width="6"/>
+  <clipPath id="pic"><rect x="366" y="400" width="292" height="224" rx="12"/></clipPath>
+  <g clip-path="url(#pic)">
+    <rect x="366" y="400" width="292" height="224" fill="url(#sky)"/>
+    <circle cx="600" cy="458" r="30" fill="#FFC93C"/>
+    <path d="M366 600 L460 506 L540 586 L590 540 L658 606 L658 624 L366 624 Z" fill="url(#hill)"/>
+  </g>
+</svg>

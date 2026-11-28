@@ -14,7 +14,8 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const HELP: &str = "Gallery Syncher moves photos and videos, with their metadata, between a folder and Immich.
+const HELP: &str = "Gallery Syncher moves photos and videos, with their metadata, from a folder, a Google Takeout or
+Immich to a folder or Immich.
 
 Usage: gallery-syncher <command> [options]
 

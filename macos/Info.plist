@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Gallery Syncher</string>
+    <key>CFBundleDisplayName</key><string>Gallery Syncher</string>
+    <key>CFBundleIdentifier</key><string>org.gallerysyncher.app</string>
+    <key>CFBundleExecutable</key><string>gallery-syncher</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>VERSION</string>
+    <key>CFBundleVersion</key><string>VERSION</string>
+    <key>NSHumanReadableCopyright</key><string>Herbert Cisneros</string>
+    <key>LSMinimumSystemVersion</key><string>15.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSPhotoLibraryUsageDescription</key><string>Gallery Syncher reads your photos and videos to copy them to the place you choose.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key><string>Gallery Syncher adds the photos and videos you copy into Photos.</string>
+</dict>
+</plist>
