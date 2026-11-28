@@ -126,16 +126,27 @@ fn insecure_tls() -> rustls::ClientConfig {
     rustls::ClientConfig::builder().dangerous().with_custom_certificate_verifier(Arc::new(Any)).with_no_client_auth()
 }
 
+/// The server's own message from an error body, with the first field it rejected when it names one
+/// ("Validation failed (duration: Invalid input: expected number, received NaN)").
+fn server_message(body: &str) -> String {
+    let Ok(v) = serde_json::from_str::<Value>(body) else { return body.chars().take(200).collect() };
+    let text = |m: &Value| m.as_str().map(String::from).unwrap_or_else(|| m.to_string());
+    let Some(message) = v.get("message").map(text) else { return body.chars().take(200).collect() };
+    let first = v.pointer("/errors/0");
+    let field = first.and_then(|e| e.get("path")).and_then(Value::as_array).map(|p| p.iter().map(text).collect::<Vec<_>>().join("."));
+    match (field, first.and_then(|e| e.get("message")).map(text)) {
+        (Some(f), Some(why)) if !f.is_empty() => format!("{message} ({f}: {why})"),
+        (_, Some(why)) => format!("{message} ({why})"),
+        _ => message,
+    }
+}
+
 /// Turns a ureq error into a sentence for the user, with the server's own message when it sent one.
 fn explain(e: ureq::Error) -> String {
     match e {
         ureq::Error::Status(code, resp) => {
             let body = resp.into_string().unwrap_or_default();
-            let message = serde_json::from_str::<Value>(&body)
-                .ok()
-                .and_then(|v| v.get("message").map(|m| m.to_string().trim_matches('"').to_string()))
-                .unwrap_or_else(|| body.chars().take(200).collect());
-            format!("The server answered {code}: {message}")
+            format!("The server answered {code}: {}", server_message(&body))
         }
         ureq::Error::Transport(t) => {
             let text = t.to_string();
@@ -300,7 +311,7 @@ impl Server {
             fields.push(("deviceId", "gallery-syncher".into()));
         }
         if let Some(ms) = asset.duration_ms {
-            fields.push(("duration", duration(ms)));
+            fields.push(("duration", duration(ms, self.version.major)));
         }
         if asset.is_live_video {
             fields.push(("visibility", "hidden".into()));
@@ -523,7 +534,11 @@ pub fn iso(d: DateTime<Utc>) -> String {
 }
 
 /// Immich's duration text, `H:MM:SS.mmm`.
-pub fn duration(ms: u64) -> String {
+/// A video's length as the server wants it: whole milliseconds from Immich 3 on, "H:MM:SS.fff" before.
+pub fn duration(ms: u64, major: u32) -> String {
+    if major >= 3 {
+        return ms.to_string();
+    }
     format!("{}:{:02}:{:02}.{:03}", ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
 }
 
@@ -544,8 +559,17 @@ mod tests {
     }
 
     #[test]
+    fn a_rejected_field_is_named_in_the_message() {
+        let body = r#"{"message":"Validation failed","errors":[{"code":"invalid_type","path":["duration"],"message":"Invalid input: expected number, received NaN"}]}"#;
+        assert_eq!(server_message(body), "Validation failed (duration: Invalid input: expected number, received NaN)");
+        assert_eq!(server_message(r#"{"message":"Not found"}"#), "Not found");
+        assert_eq!(server_message("Bad Gateway"), "Bad Gateway");
+    }
+
+    #[test]
     fn durations_and_dates_use_immich_formats() {
-        assert_eq!(duration(3_723_004), "1:02:03.004");
+        assert_eq!(duration(3_723_004, 2), "1:02:03.004", "Immich 1 and 2 take text");
+        assert_eq!(duration(3_723_004, 3), "3723004", "Immich 3 takes whole milliseconds");
         let d = DateTime::parse_from_rfc3339("2019-08-03T10:20:30Z").unwrap().with_timezone(&Utc);
         assert_eq!(iso(d), "2019-08-03T10:20:30.000Z");
     }

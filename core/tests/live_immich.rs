@@ -102,3 +102,27 @@ fn signs_in_uploads_finds_duplicates_files_albums_and_downloads() {
     s.download(&up.id, &mut bytes, None).unwrap();
     assert_eq!(bytes, std::fs::read(&path).unwrap(), "original comes back byte for byte");
 }
+
+/// Bug: Immich 3 refused every video with 400, since `duration` must be whole milliseconds there (older servers take
+/// "H:MM:SS.fff"). A video with its length must upload.
+#[test]
+fn a_video_with_its_length_uploads() {
+    let Some(t) = test_server() else {
+        eprintln!("no scripts/hosts.env: live test skipped");
+        return;
+    };
+    let mut s = Server::connect(&t.url, false).expect("server answers");
+    s.login(&t.email, &t.password).expect("signs in");
+    let dir = tempfile::tempdir().unwrap();
+    let mut bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample.mp4")).unwrap();
+    let mut extra = [0u8; 16];
+    getrandom::fill(&mut extra).unwrap();
+    bytes.extend_from_slice(&extra);
+    let p = dir.path().join("CLIP_1.mp4");
+    std::fs::write(&p, bytes).unwrap();
+    let mut a = asset_for(&p);
+    a.kind = Kind::Video;
+    a.duration_ms = Some(1000);
+    let up = s.upload(&a, &p, None, None).expect("the server takes the video");
+    assert!(!up.duplicate);
+}
