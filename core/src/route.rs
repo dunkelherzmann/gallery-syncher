@@ -28,6 +28,9 @@ pub enum Place {
 impl Place {
     /// `folder:<path>` (or a bare path), `immich`, `immich:<album>,<album>`, `takeout:<archive>,<archive>`.
     pub fn parse(text: &str) -> Result<Place, String> {
+        if is_path(text) {
+            return Ok(Place::Folder(expand(text)));
+        }
         let (kind, rest) = text.split_once(':').unwrap_or((text, ""));
         match kind {
             "immich" => Ok(Place::Immich(rest.split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect())),
@@ -35,7 +38,6 @@ impl Place {
             "photos" | "icloud" => Ok(Place::Photos(rest == "edited-originals")),
             "apple-export" if !rest.is_empty() => Ok(Place::AppleExport(rest.split(',').map(str::trim).filter(|s| !s.is_empty()).map(expand).collect())),
             "takeout" if !rest.is_empty() => Ok(Place::Takeout(rest.split(',').map(str::trim).filter(|s| !s.is_empty()).map(expand).collect())),
-            _ if text.contains('/') || text.starts_with('.') || text.starts_with('~') => Ok(Place::Folder(expand(text))),
             _ => Err(format!("\"{text}\" isn't a place. Use folder:<path>, immich, immich:<album>,<album> or takeout:<archive>,<archive> or apple-export:<zip>,<zip> or photos.")),
         }
     }
@@ -49,9 +51,25 @@ impl Place {
     }
 }
 
+/// A bare path: one with a separator, `.`, `~`, or a Windows drive letter (`C:\x`, `D:/x`), never a kind of place.
+fn is_path(text: &str) -> bool {
+    let b = text.as_bytes();
+    let drive = b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/');
+    drive || text.starts_with(['.', '~', '/', '\\']) || (!text.contains(':') && text.contains(['/', '\\']))
+}
+
+/// The home folder: `HOME`, or on Windows (where it is usually unset) `USERPROFILE`.
+pub fn home() -> Option<PathBuf> {
+    home_in(std::env::var_os("HOME"), std::env::var_os("USERPROFILE"))
+}
+
+fn home_in(home: Option<std::ffi::OsString>, profile: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    home.filter(|h| !h.is_empty()).or(profile.filter(|h| !h.is_empty())).map(PathBuf::from)
+}
+
 fn expand(p: &str) -> PathBuf {
-    match p.strip_prefix("~/") {
-        Some(rest) => std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(rest),
+    match p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\")) {
+        Some(rest) => home().unwrap_or_default().join(rest),
         None => PathBuf::from(p),
     }
 }
@@ -82,6 +100,11 @@ pub fn source(place: &Place, server: Option<&Server>) -> Result<Arc<dyn Source>,
             let types = server.and_then(|s| s.media_types().ok());
             Ok(Arc::new(crate::takeout::TakeoutSource::new(inputs.clone(), types)))
         }
+        // On Windows, iCloud Photos is the iCloud for Windows Photos folder, read like any folder.
+        Place::Photos(_) if cfg!(windows) => {
+            let types = server.and_then(|s| s.media_types().ok());
+            Ok(Arc::new(FolderSource::new(&crate::icloud_folder::this_pc()?, types)))
+        }
         Place::Photos(edited_originals) => Ok(Arc::new(crate::photos::PhotosSource { edited_originals: *edited_originals })),
         Place::AppleExport(inputs) => {
             let types = server.and_then(|s| s.media_types().ok());
@@ -96,6 +119,9 @@ pub fn destination(place: &Place, server: Option<&Server>, scratch: &Path) -> Re
         Place::Immich(_) => {
             let server = server.ok_or(NOT_SIGNED_IN)?;
             Ok(Arc::new(ImmichDestination { server: server.clone(), scratch: scratch.join("sidecars") }))
+        }
+        Place::Photos(_) if cfg!(windows) => {
+            Ok(Arc::new(crate::icloud_folder::ICloudFolderDestination { root: crate::icloud_folder::this_pc()?, scratch: scratch.join("icloud") }))
         }
         Place::Photos(_) => Ok(Arc::new(crate::photos::PhotosDestination::new(&scratch.join("photos")))),
         Place::Takeout(_) => Err("Google Takeout can only be a source. To send to Google Photos, choose Google Photos.".into()),
@@ -159,5 +185,23 @@ mod tests {
         assert!(Place::parse("dropbox").is_err());
         assert!(Place::parse("folder:").is_err());
         assert!(Place::Immich(vec![]).same_kind(&Place::Immich(vec!["a".into()])));
+    }
+
+    #[test]
+    fn windows_paths_are_folders() {
+        // A drive letter is not a kind of place.
+        assert_eq!(Place::parse(r"C:\Users\me\Pictures").unwrap(), Place::Folder(r"C:\Users\me\Pictures".into()));
+        assert_eq!(Place::parse("D:/Photos").unwrap(), Place::Folder("D:/Photos".into()));
+        assert_eq!(Place::parse(r"folder:C:\x").unwrap(), Place::Folder(r"C:\x".into()));
+        assert_eq!(Place::parse(r"takeout:C:\a\t-001.zip,D:\t-002.tgz").unwrap(), Place::Takeout(vec![r"C:\a\t-001.zip".into(), r"D:\t-002.tgz".into()]));
+        assert_eq!(Place::parse(r".\pics").unwrap(), Place::Folder(r".\pics".into()));
+        assert_eq!(Place::parse(r"\\nas\photos").unwrap(), Place::Folder(r"\\nas\photos".into()));
+    }
+
+    #[test]
+    fn the_home_folder_comes_from_userprofile_when_home_is_unset() {
+        assert_eq!(home_in(None, Some("C:\\Users\\me".into())), Some(PathBuf::from("C:\\Users\\me")));
+        assert_eq!(home_in(Some("/home/me".into()), Some("C:\\x".into())), Some(PathBuf::from("/home/me")));
+        assert_eq!(home_in(None, None), None);
     }
 }

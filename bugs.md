@@ -4,3 +4,5 @@
 - [x] From iCloud Photos nothing was ever "Already there" (2026-11-28): Photos files can't be hashed before sending, and the server's "duplicate" answer to the upload was counted as Done. Now shown as Already there.
 - [x] The Linux window stayed dark when GNOME was set to light (2026-11-28, found in testing): under Wayland winit can't tell egui the system's appearance. The app now reads GNOME's colour scheme from the desktop portal and follows it while running (checked live both ways on the Linux machine).
   - [x] Linux
+- [ ] Windows: the window doesn't follow a live light/dark switch (found in testing, 2026-11-28): switching Windows' app mode while Gallery Syncher is open leaves the window and its title bar in the old mode until it is restarted; a fresh start follows the system correctly. Seen with the registry switch plus the `WM_SETTINGCHANGE` "ImmersiveColorSet" broadcast Settings sends; winit 0.30 re-reads the mode on that message only when no theme is forced (egui sends none for System), so the cause is still open; not yet tried through the Settings app itself.
+  - [ ] Windows

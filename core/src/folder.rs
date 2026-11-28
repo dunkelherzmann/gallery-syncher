@@ -258,7 +258,7 @@ mod tests {
         a.taken = Some(DateTime::parse_from_rfc3339("2019-08-03T10:20:30Z").unwrap().with_timezone(&Utc));
         let p = Arc::new(AtomicU64::new(0));
         let first = dest.put(&a, &src, None, &p).unwrap().id;
-        assert!(first.ends_with("Beach_ 2019/src.jpg"), "{first}");
+        assert!(Path::new(&first).ends_with("Beach_ 2019/src.jpg"), "{first}");
         assert!(Path::new(&format!("{first}.xmp")).is_file());
         let mtime: DateTime<Utc> = std::fs::metadata(&first).unwrap().modified().unwrap().into();
         assert_eq!(mtime, a.taken.unwrap());

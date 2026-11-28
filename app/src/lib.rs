@@ -6,6 +6,7 @@ pub mod keep_on_top;
 pub mod mcp;
 pub mod theme;
 pub mod ui;
+pub mod window;
 
 pub const APP_NAME: &str = "Gallery Syncher";
 pub const VERSION: &str = env!("GS_VERSION");

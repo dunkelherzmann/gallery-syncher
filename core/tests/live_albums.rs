@@ -46,7 +46,11 @@ fn a_trip_away_from_home_becomes_one_marked_album() {
     let mut server = Server::connect(&t.url, false).unwrap();
     server.login(&t.email, &t.password).unwrap();
     let d = tempfile::tempdir().unwrap();
-    let year = 2040 + (std::process::id() % 50) as i32;
+    // A year no earlier run left photos in: the test server keeps every run's uploads, and a year shared with an
+    // earlier run would put its Lisbon photos into this trip too.
+    use chrono::Datelike;
+    let used: std::collections::HashSet<i32> = server.assets(None).unwrap().iter().map(|a| a.taken.year()).collect();
+    let year = (2100..2900).find(|y| !used.contains(y)).expect("a free year on the test server");
     let san_jose = Location { latitude: 9.9333, longitude: -84.0833 };
     let lisbon = Location { latitude: 38.7223, longitude: -9.1393 };
     let mut ids = Vec::new();

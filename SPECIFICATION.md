@@ -113,10 +113,18 @@ A source and destination that are the same place (Immich to Immich, Google to Go
   of that name. The CSV's creation date is only to the minute, so it stands in for the file's own time and a date
   inside the file wins. Location and description stay inside the files: the export has no column for them. A HEIC
   or JPEG and a MOV of the same name are a Live Photo. Rows are matched within their own part, since two parts can
-  each hold an `IMG_0001.HEIC`. In the window, the From list shows **Apple Export** in place of iCloud Photos.
-- On Windows, the iCloud for Windows Photos folder can also be chosen as a plain folder (section 3.1).
-- Without the web route, writing into iCloud Photos from Linux or Windows keeps only the files (the iCloud for
-  Windows Photos folder), so the window says full metadata needs the Mac.
+  each hold an `IMG_0001.HEIC`. In the window, the From list shows **Apple Export** in place of iCloud Photos on
+  Linux, and beside it on Windows.
+- **On Windows, iCloud Photos is the iCloud for Windows Photos folder** (`Pictures\iCloud Photos\Photos`), which
+  Apple's app keeps in step with iCloud Photos. As a source it is read like any folder (section 3.1); files kept
+  only in iCloud are downloaded by Windows as they are read. As a destination each file is written whole (first in
+  the app's own temporary folder, so iCloud never uploads half a file) and gets its capture date as modified time;
+  no sidecars or album subfolders go into Apple's folder, and an existing name is never overwritten (`IMG (1).jpg`).
+  iCloud keeps only what is inside each file, so the notice line names what stays behind (albums, favourites,
+  descriptions, places not in the file) and says it needs the Mac. As on the Mac, the app remembers what it sent:
+  a file sent before is "already there" while it is still in the folder (checking by checksum would download the
+  whole library). When iCloud for Windows isn't set up for Photos, the window says so and how to set it up.
+- Linux can't write into iCloud Photos without the web route, so iCloud Photos isn't offered as a destination there.
 
 ### 3.4 Google Photos → Immich (fnd_8, fnd_10)
 
@@ -190,8 +198,9 @@ The same core as `gallery-syncher` on the command line: `servers`, `login <url> 
 <archive>...`, `photos-to-immich`, `immich-to-photos`, `transfer --from <place> --to <place>` for any route,
 `albums` (automatic albums: `albums create [--name <name>]...`, `albums skip --name <name>`), `mcp`, and `status`,
 each with `--json`. Moving commands take `--limit <n>` to move only the first n files. Places are written
-`folder:<path>`, `immich`, `immich:<album>,<album>`, `photos` (the Mac's Photos library; `photos:edited-originals`
-also sends the original of each edited photo), `takeout:<archive>,<archive>` or `apple-export:<zip>,<zip>` (Apple's
+`folder:<path>` (or a bare path, `C:\Pictures` on Windows), `immich`, `immich:<album>,<album>`, `photos` (the Mac's
+Photos library, or the iCloud for Windows folder on Windows; `photos:edited-originals` also sends the original of
+each edited photo on the Mac), `takeout:<archive>,<archive>` or `apple-export:<zip>,<zip>` (Apple's
 export of iCloud Photos; these two are sources only). Passwords never
 go on the command line: the Administrator Password comes from `GALLERY_SYNCHER_PASSWORD` or a prompt, the Immich
 password from `IMMICH_PASSWORD` or a prompt. `GALLERY_SYNCHER_DATA` points the app at another data folder (the

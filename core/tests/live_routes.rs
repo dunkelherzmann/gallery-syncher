@@ -231,3 +231,56 @@ fn a_file_the_server_already_has_is_already_there_even_unhashed() {
     }
     assert_eq!(ids[0], ids[1], "the copy the server already had");
 }
+
+/// Windows: iCloud Photos is the iCloud for Windows Photos folder, both ways, through the same places the window and
+/// the command line use. The user folder is a test one, never the real one.
+#[cfg(windows)]
+#[test]
+fn icloud_for_windows_folder_to_immich_and_back() {
+    use gs_core::route::{self, Place};
+    let d = tempfile::tempdir().unwrap();
+    std::env::set_var("USERPROFILE", d.path());
+    let scratch = d.path().join("scratch");
+    // Not set up yet: said plainly.
+    let err = route::destination(&Place::Photos(false), None, &scratch).err().unwrap();
+    assert!(err.contains("iCloud for Windows isn't set up"), "{err}");
+    let Some(t) = live_immich::test_server() else {
+        eprintln!("no scripts/hosts.env: live test skipped");
+        return;
+    };
+    let mut server = Server::connect(&t.url, false).unwrap();
+    server.login(&t.email, &t.password).unwrap();
+    let icloud = gs_core::icloud_folder::photos_folder(d.path());
+    std::fs::create_dir_all(&icloud).unwrap();
+    live_immich::unique_jpeg(&icloud, "IMG_0001.jpg");
+    let state = Arc::new(Mutex::new(State::load(&d.path().join("state.json")).unwrap()));
+
+    // iCloud → Immich.
+    let source = route::source(&Place::Photos(false), Some(&server)).unwrap();
+    let dest = route::destination(&Place::Immich(vec![]), Some(&server), &scratch).unwrap();
+    let job = Job::new(transfer::plan(&*source).unwrap());
+    transfer::check(&job, &*source, &*dest, &state).unwrap();
+    transfer::run(job.clone(), source.clone(), dest.clone(), state.clone(), scratch.clone());
+    assert_eq!(statuses(&job), vec![Status::Done], "{:?}", statuses(&job));
+    let id = job.items.lock().unwrap()[0].sent_as.clone().unwrap();
+
+    // Immich → iCloud: into an album, then down into the folder with no sidecar or album subfolder.
+    let album = format!("GS iCloud {}", std::process::id());
+    let album_id = server.create_album(&album).unwrap();
+    server.add_to_album(&album_id, std::slice::from_ref(&id)).unwrap();
+    std::fs::remove_dir_all(&icloud).unwrap();
+    std::fs::create_dir_all(&icloud).unwrap();
+    let back = route::source(&Place::Immich(vec![album]), Some(&server)).unwrap();
+    let to_icloud = route::destination(&Place::Photos(false), Some(&server), &scratch).unwrap();
+    let down = Job::new(transfer::plan(&*back).unwrap());
+    transfer::check(&down, &*back, &*to_icloud, &state).unwrap();
+    transfer::run(down.clone(), back.clone(), to_icloud.clone(), state.clone(), scratch.clone());
+    assert_eq!(statuses(&down), vec![Status::Done], "{:?}", statuses(&down));
+    let names: Vec<String> = std::fs::read_dir(&icloud).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into()).collect();
+    assert_eq!(names, ["IMG_0001.jpg"]);
+
+    // Again: the app's record says it is still in the folder.
+    let again = Job::new(transfer::plan(&*back).unwrap());
+    transfer::check(&again, &*back, &*to_icloud, &state).unwrap();
+    assert_eq!(statuses(&again), vec![Status::AlreadyThere]);
+}

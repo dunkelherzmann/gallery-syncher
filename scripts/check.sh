@@ -1,5 +1,6 @@
 #!/bin/sh
-# Checks this checkout on the Mac: the tests and clippy. Gallery Syncher is a Mac prototype, so there are no other machines.
+# Checks this checkout on the Mac: the tests and clippy. The Linux and Windows workers run `cargo test --workspace` on
+# their own clones through Master Control (CLAUDE.md, Linux and Windows).
 # Clippy fails only on its deny-level lints (real bugs); warnings are left alone, so there is no `-D warnings`.
 #
 #   scripts/check.sh

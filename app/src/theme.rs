@@ -29,6 +29,8 @@ const fn grey(value: u8) -> Color32 {
 pub fn palette(dark: bool) -> Palette {
     #[cfg(target_os = "linux")]
     return gnome(dark);
+    #[cfg(windows)]
+    return explorer(dark);
     #[allow(unreachable_code)]
     if dark {
         Palette { content: grey(0x1e), bar: grey(0x1e), capsule: grey(0x38), capsule_on: grey(0x4c), secondary: grey(0x9a), separator: grey(0x39), danger: Color32::from_rgb(0xff, 0x42, 0x45), card: grey(0x26), hover: grey(0x30) }
@@ -49,6 +51,18 @@ fn gnome(dark: bool) -> Palette {
     }
 }
 
+/// File Explorer's own colours on Windows, read from pictures of it on Windows 11 in each mode (2026-11-28): the
+/// content #191919 / white, the status bar #1c1c1c, the selected row #333333 / #d9d9d9, the pane line #2b2b2b; the
+/// red is Windows' own "critical" colour. Only colours change; the shapes stay the Mac's.
+#[cfg(windows)]
+fn explorer(dark: bool) -> Palette {
+    if dark {
+        Palette { content: grey(0x19), bar: grey(0x19), capsule: grey(0x2d), capsule_on: grey(0x38), secondary: grey(0x9d), separator: grey(0x2b), danger: Color32::from_rgb(0xff, 0x99, 0xa4), card: grey(0x20), hover: grey(0x33) }
+    } else {
+        Palette { content: grey(0xff), bar: grey(0xff), capsule: grey(0xf6), capsule_on: grey(0xe5), secondary: grey(0x76), separator: grey(0xe5), danger: Color32::from_rgb(0xc4, 0x2b, 0x1c), card: grey(0xf7), hover: grey(0xd9) }
+    }
+}
+
 /// The colours of egui's own parts (text, sheets, fields, links, selection) for each system.
 struct Base {
     label: Color32,
@@ -66,6 +80,12 @@ fn base(dark: bool) -> Base {
         Base { label: grey(0xff), sheet: Color32::from_rgb(0x36, 0x36, 0x3a), field: Color32::from_rgb(0x2a, 0x2a, 0x2d), stripe: Color32::from_rgb(0x22, 0x22, 0x25), link: Color32::from_rgb(0x78, 0xae, 0xed), selection: Color32::from_rgb(0x00, 0x73, 0xe5), border: Color32::from_rgb(0x44, 0x44, 0x48) }
     } else {
         Base { label: Color32::from_rgb(0x2f, 0x2f, 0x34), sheet: grey(0xff), field: grey(0xff), stripe: grey(0xf7), link: Color32::from_rgb(0x00, 0x62, 0xc4), selection: Color32::from_rgb(0x00, 0x73, 0xe5), border: Color32::from_rgb(0xd4, 0xd4, 0xd6) }
+    };
+    #[cfg(windows)]
+    return if dark {
+        Base { label: grey(0xff), sheet: grey(0x20), field: grey(0x2d), stripe: grey(0x1d), link: Color32::from_rgb(0x99, 0xeb, 0xff), selection: Color32::from_rgb(0x00, 0x5f, 0xb8), border: grey(0x3c) }
+    } else {
+        Base { label: grey(0x1a), sheet: grey(0xf9), field: grey(0xff), stripe: grey(0xfa), link: Color32::from_rgb(0x00, 0x3e, 0x92), selection: Color32::from_rgb(0x00, 0x67, 0xc0), border: grey(0xd1) }
     };
     #[allow(unreachable_code)]
     if dark {
@@ -135,7 +155,8 @@ pub fn field_look(ui: &mut egui::Ui) {
 /// Gives the window its fonts, sizes, spacing and both sets of colours.
 pub fn install(ctx: &egui::Context) {
     // The Mac's own font on the Mac; elsewhere Inter, which is close to it and travels inside the app,
-    // so the three versions look alike whatever fonts a machine has.
+    // so the three versions look alike whatever fonts a machine has. The variable face, so the
+    // semibold below is a real weight there too.
     #[cfg(target_os = "macos")]
     let font = std::fs::read("/System/Library/Fonts/SFNS.ttf").ok();
     #[cfg(not(target_os = "macos"))]

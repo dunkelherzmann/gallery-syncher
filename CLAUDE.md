@@ -22,7 +22,8 @@ findings fnd_1–17).
   Google Takeout, Immich sources). `app/tests/window.rs`: kittest, snapshots in `app/tests/snapshots`
   (`UPDATE_SNAPSHOTS=true` after an approved change), copies in `target/pictures/`; tests set HOME to a test folder.
 - Tests: `scripts/check.sh` (gitleaks, cargo audit, tests, clippy). Live tests (`core/tests/live_*.rs`) use the test
-  server from untracked `scripts/hosts.env`; they skip without it.
+  server from untracked `scripts/hosts.env`; they skip without it. The server keeps every run's uploads, so a live test
+  must not depend on what is (or isn't) already there: `live_albums` picks a year no photo on the server has.
 - Server quirk: with `sidecarData`, don't send the `filename` field (the server checks the sidecar's type against it).
 - Herbert's rule (2026-11-28): the receiving end decides what it already has (Immich's checksum check or its
   "duplicate" answer). Never skip a file from the app's own memory of past sends: that risks false positives.
@@ -39,11 +40,21 @@ findings fnd_1–17).
   The small sheet mockups are approved (design/reviews.md). Waiting on him: the Google Cloud project.
 - Next: PhotoKit (iCloud) both ways, Takeout from Drive, Google Photos upload, the other pairs, `.app` install.
 
-## Linux (branch `linux-port`, merged with the Windows port)
+## Linux (from branch `linux-port`, merged into `prototype`)
 - Worker clone `~/Projects/gallery-syncher` on machine `linux` (no remote: send commits as an incremental `git bundle`
   with `mc-exec linux --put`, then `git fetch` it there). `linux/scripts/build.sh --install` builds and installs the
   Flatpak `org.gallerysyncher.app`; snapshots in `app/tests/snapshots-linux` (drawn on the worker, never on the Mac).
-- Apple Export source (`core/src/apple_export.rs`) replaces iCloud Photos in the From list off the Mac.
+- Apple Export source (`core/src/apple_export.rs`): in the From list on Linux (in place of iCloud Photos) and on Windows.
+
+## Windows (from branch `windows-port`, merged into `prototype`)
+- Built and tested on the Windows worker through Master Control, in `C:\Users\Usuario\Projects\gallery-syncher-windows`
+  (a clone of a git bundle: the repo has no remote; untracked `scripts\hosts.env` copied there). There:
+  `cargo test --workspace`, and `windows\scripts\build.ps1 [-Install]`: `dist\Gallery Syncher.exe` (the window, no
+  console: `app/src/bin/gallery-syncher-window.rs`) and `gallery-syncher.exe` (commands), copied to the Desktop;
+  `-Install` puts both in Program Files with a Start menu entry and an Installed apps entry (`uninstall.ps1`).
+- Colours: File Explorer's, sampled on the worker (`theme.rs` `explorer`); shapes stay the Mac's. Snapshots in
+  `app/tests/snapshots-windows`. iCloud Photos there is the iCloud for Windows folder (`core/src/icloud_folder.rs`).
+- `app/build.rs` embeds `windows/app.ico` (from `icon/make.sh`, via `icon/ico.py`) and the version.
 
 ## Icon
 - `icon/icon.svg` (64 px and up) and `icon/icon-small.svg` (16 and 32 px) are the sources; `icon/make.sh` draws
