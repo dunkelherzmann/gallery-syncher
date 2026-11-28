@@ -30,7 +30,8 @@ beside each PNG). Markers on the pictures match the rows of `references.md`.
 3. **Route row:** From picker · source slot · → · To picker · destination slot.
    - From: Folder, iCloud Photos (Mac) or Apple Export (Linux, Windows), Google Takeout, Immich.
    - Source slot by source: Folder = path + Choose…; Google Takeout = "3 archives" + Choose… (picks several
-     `.zip`/`.tgz` or a folder); Apple Export = path + Choose…; iCloud Photos = the text "Photos library on this
+     `.zip`/`.tgz` or a folder); Apple Export = the chosen part's name, or "N parts", + Choose… (picks the export's `.zip` parts; an unpacked
+     export folder can be dropped on the window); iCloud Photos = the text "Photos library on this
      Mac"; Immich = album picker ("All albums" or the chosen albums, with tick boxes in its menu).
    - Google Takeout's slot starts with a pop-up: **Google Drive** (then the Google account's state and "N archives
      found", e.g. "Signed in · 3 archives found"; "Not signed in" opens Google Account…) or **Files on this
@@ -162,7 +163,7 @@ centred).
 | Control | Hover text | Shortcut |
 |---|---|---|
 | Server picker | Which Immich server to use, and whether you're signed in. Choose Sign In… to add one. | — |
-| 📌 Keep on Top | Keep this window above other windows. | ⌥⌘T |
+| 📌 Keep on Top | Keep this window above other windows. | ⌥⌘T (Linux: Ctrl+Shift+T) |
 | ☰ | Main menu: servers, Google account, settings, transfer commands, back up and restore. | — |
 | From picker | Where the photos and videos come from. | — |
 | Google Takeout source pop-up | Read the Takeout archives from Google Drive, or from files on this computer. | — |

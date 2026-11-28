@@ -215,11 +215,9 @@ impl Destination for FolderDestination {
             None if a.has_extra_metadata() => std::fs::write(&sidecar, xmp::write(a)).map_err(|e| e.to_string())?,
             None => {}
         }
-        if let Some(t) = a.taken {
-            let ft = std::time::SystemTime::from(t);
-            if let Ok(f) = std::fs::File::options().write(true).open(&target) {
-                let _ = f.set_modified(ft);
-            }
+        // The capture date when known, else the source's own time for the file (a copy would otherwise get today's).
+        if let Ok(f) = std::fs::File::options().write(true).open(&target) {
+            let _ = f.set_modified(std::time::SystemTime::from(a.created()));
         }
         Ok(Sent::new(target.to_string_lossy()))
     }

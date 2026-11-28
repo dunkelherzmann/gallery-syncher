@@ -107,8 +107,13 @@ A source and destination that are the same place (Immich to Immich, Google to Go
   "Access iCloud Data on the Web" when Advanced Data Protection is on, and it goes against Apple's terms on
   automated access.
 - The supported route without that is **Apple's data export** (privacy.apple.com → "Transfer a copy of your data" / "Request a
-  copy"). The user downloads the archive; the app reads the folder and its CSV files (dates, favourites, albums)
-  and uploads as in section 2. It needs no sign-in from the app.
+  copy"). The user downloads its `.zip` parts; the app reads them in place (or the folder they unpack to), like a
+  Takeout, and sends them as in section 2. It needs no sign-in from the app. From `Photo Details*.csv` it takes the
+  favourite flag, "hidden" (archived in Immich) and "deleted" (left out); each `Albums/<name>.csv` becomes an album
+  of that name. The CSV's creation date is only to the minute, so it stands in for the file's own time and a date
+  inside the file wins. Location and description stay inside the files: the export has no column for them. A HEIC
+  or JPEG and a MOV of the same name are a Live Photo. Rows are matched within their own part, since two parts can
+  each hold an `IMG_0001.HEIC`. In the window, the From list shows **Apple Export** in place of iCloud Photos.
 - On Windows, the iCloud for Windows Photos folder can also be chosen as a plain folder (section 3.1).
 - Without the web route, writing into iCloud Photos from Linux or Windows keeps only the files (the iCloud for
   Windows Photos folder), so the window says full metadata needs the Mac.
@@ -165,6 +170,16 @@ end, ☰. Below it:
 - **Footer:** overall progress, speed, time left, and Start / Pause / Cancel.
 - **☰ menu:** Servers…, Google account…, Settings…, Back Up App Data…, Restore App Data…, Help, About.
 
+On Linux, Destinations leave out iCloud Photos (section 3.3). Keep on Top's shortcut there is Ctrl+Shift+T, since
+Ubuntu opens a terminal on Ctrl+Alt+T. GNOME on Wayland lets no app keep itself above other windows, so the app
+installs a small GNOME Shell helper of its own (`keep-on-top@gallerysyncher.org`) and asks it over the session bus,
+as Herb's Download Manager does; GNOME starts a newly installed helper only at the next login, so the first time
+the window says to log out and back in once, and Keep on Top stays on. On a desktop without GNOME Shell it says
+Keep on Top needs GNOME.
+
+On Linux the app is a Flatpak (`org.gallerysyncher.app`), built and installed with `linux/scripts/build.sh
+--install`; its data folder is `~/.var/app/org.gallerysyncher.app/data/gallery-syncher`.
+
 Every control has hover text, a VoiceOver label and, where it is a command, a menu item and shortcut. Light and dark
 follow the system.
 
@@ -176,12 +191,13 @@ The same core as `gallery-syncher` on the command line: `servers`, `login <url> 
 `albums` (automatic albums: `albums create [--name <name>]...`, `albums skip --name <name>`), `mcp`, and `status`,
 each with `--json`. Moving commands take `--limit <n>` to move only the first n files. Places are written
 `folder:<path>`, `immich`, `immich:<album>,<album>`, `photos` (the Mac's Photos library; `photos:edited-originals`
-also sends the original of each edited photo) or `takeout:<archive>,<archive>` (a source only). Passwords never
+also sends the original of each edited photo), `takeout:<archive>,<archive>` or `apple-export:<zip>,<zip>` (Apple's
+export of iCloud Photos; these two are sources only). Passwords never
 go on the command line: the Administrator Password comes from `GALLERY_SYNCHER_PASSWORD` or a prompt, the Immich
 password from `IMMICH_PASSWORD` or a prompt. `GALLERY_SYNCHER_DATA` points the app at another data folder (the
 tests use a private one). Exit codes: 0 done, 1 an error, 2 wrong usage, 3 some files failed. A new
-Administrator Password needs at least 8 characters. `import-apple-export <path>` and `immich-to-google` come with
-their routes.
+Administrator Password needs at least 8 characters. `import-apple-export <zip>...` uploads Apple's export to the
+current server; `immich-to-google` comes with its route.
 
 `gallery-syncher mcp` is the built-in MCP server (stdio, one JSON-RPC message per line) for automatic albums:
 `suggest_albums`, `create_albums` (with optional new names) and `skip_album`. Set up in Claude Code with

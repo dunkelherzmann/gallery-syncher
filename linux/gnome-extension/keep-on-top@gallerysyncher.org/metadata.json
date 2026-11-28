@@ -1,0 +1,7 @@
+{
+  "uuid": "keep-on-top@gallerysyncher.org",
+  "name": "Gallery Syncher: Keep on Top",
+  "description": "Lets Gallery Syncher keep its window above other apps' windows (its Keep on Top), which GNOME on Wayland doesn't let an app do itself. Installed by the app; does nothing until the app asks.",
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
+  "version": 1
+}

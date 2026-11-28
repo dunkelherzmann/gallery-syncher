@@ -17,7 +17,7 @@ type H<'a> = Harness<'a, Option<AppState>>;
 const THEMES: [(egui::Theme, &str); 2] = [(egui::Theme::Light, "light"), (egui::Theme::Dark, "dark")];
 
 fn window<'a>(theme: egui::Theme, data: PathBuf, prepare: impl Fn(&mut AppState) + 'a) -> H<'a> {
-    Harness::builder().with_size([1000.0, 640.0]).with_pixels_per_point(2.0).with_step_dt(1.0 / 60.0).with_max_steps(12).with_theme(theme).with_os(egui::os::OperatingSystem::Mac).wgpu().build_ui_state(
+    Harness::builder().with_size([1000.0, 640.0]).with_pixels_per_point(2.0).with_step_dt(1.0 / 60.0).with_max_steps(12).with_theme(theme).with_os(egui::os::OperatingSystem::from_target_os()).wgpu().build_ui_state(
         move |ui, state: &mut Option<AppState>| {
             // The window fills the whole picture, as it fills the real window (the harness's own frame left out).
             let ctx = ui.ctx().clone();
@@ -80,7 +80,14 @@ fn wait(h: &mut H<'_>, what: &str, done: impl Fn(&AppState) -> bool) {
 /// Saves the picture for a look and checks it against its snapshot.
 fn picture(h: &mut H<'_>, name: &str) {
     look(h, name);
-    h.snapshot(name);
+    h.snapshot_options(name, &egui_kittest::SnapshotOptions::new().output_path(snapshots()));
+}
+
+/// Each system keeps its own snapshots, drawn with its own fonts and colours: the Mac's in `tests/snapshots`, the
+/// others' in `tests/snapshots-<system>` (`snapshots-linux`, `snapshots-windows`).
+fn snapshots() -> PathBuf {
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    if cfg!(target_os = "macos") { tests.join("snapshots") } else { tests.join(format!("snapshots-{}", std::env::consts::OS)) }
 }
 
 /// A picture for a look only, for states that depend on the test server.
@@ -372,6 +379,7 @@ fn a_running_transfer_shows_progress_a_failure_and_pauses() {
 /// From iCloud Photos to Immich, scanned and ready (design/icloud-ready-*): the slot's text, the notice with its
 /// option, Start as the default button. Made-up rows: the test never touches the Photos library.
 #[test]
+#[cfg(target_os = "macos")]
 fn icloud_photos_to_immich_ready() {
     let mut results = egui_kittest::SnapshotResults::default();
     for (theme, mode) in THEMES {
@@ -403,6 +411,53 @@ fn icloud_photos_to_immich_ready() {
         h.run_ok();
         assert!(st(&h).settings.edited_originals, "the option is remembered");
         assert!(st(&h).work.is_none(), "the rescan stopped before reading Photos");
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
+}
+
+/// Linux and Windows read iCloud Photos from Apple's export: the From list offers it in place of the Photos library,
+/// and Linux's To list leaves out iCloud Photos, which it can't write into (spec 3.3).
+#[test]
+#[cfg(not(target_os = "macos"))]
+fn apples_export_to_immich_ready() {
+    assert!(SourceKind::ALL.contains(&SourceKind::AppleExport) && !SourceKind::ALL.contains(&SourceKind::Photos));
+    assert_eq!(DestKind::ALL.contains(&DestKind::Photos), cfg!(windows));
+    let mut results = egui_kittest::SnapshotResults::default();
+    for (theme, mode) in THEMES {
+        let d = folder(&format!("apple-export-{mode}"));
+        let parts = vec![d.join("iCloud Photos Part 1 of 2.zip"), d.join("iCloud Photos Part 2 of 2.zip")];
+        let mut h = window(theme, d.join("data"), |s| {
+            s.settings.from = SourceKind::AppleExport;
+            s.settings.apple_export = parts.clone();
+            s.settings.to = DestKind::Immich;
+            s.state = None;
+            s.server_state = ServerState::SignedIn("Home server".into());
+            s.rescan = false;
+            let row = |name: &str, kind, size| Item { asset: asset(name, "", kind, size), selected: true, status: Status::Waiting, sha1: None, sent_as: None };
+            let items = vec![
+                row("IMG_0001.HEIC", Kind::Photo, 2_800_000),
+                row("IMG_0001.MOV", Kind::Video, 2_100_000),
+                row("IMG_0002.JPG", Kind::Photo, 4_200_000),
+                row("IMG_0003.HEIC", Kind::Photo, 3_000_000),
+            ];
+            s.work = Some(Work { job: Job::new(items), source: None, dest: None, started: (0, 0), reading: Default::default() });
+            s.phase = Phase::Ready;
+        });
+        h.run_ok();
+        shows(&h, "2 parts");
+        shows(&h, "Ready · 4 to transfer");
+        away(&mut h);
+        picture(&mut h, &format!("apple-export-ready-{mode}"));
+        // The From and To lists, open: Apple Export in place of iCloud Photos; on Linux no iCloud Photos to send to.
+        for (list, name) in [("Where the photos and videos come from.", "from-list"), ("Where they go. For Immich, the server chosen at the top.", "to-list")] {
+            h.get_by_label(list).click();
+            h.run_ok();
+            away(&mut h);
+            picture(&mut h, &format!("{name}-{mode}"));
+            h.key_press(egui::Key::Escape);
+            h.run_ok();
+        }
         results.extend_harness(&mut h);
     }
     results.unwrap();

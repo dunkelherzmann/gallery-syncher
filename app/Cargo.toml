@@ -21,6 +21,10 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 egui_kittest = { version = "0.37.0", features = ["wgpu", "snapshot"] }
 
+# Keep on Top asks the app's GNOME helper over the session bus (zbus is already in the build for accessibility).
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSWindow", "NSResponder"] }

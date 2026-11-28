@@ -130,6 +130,63 @@ fn a_takeout_zip_reaches_immich_with_its_album_date_place_and_favourite() {
     assert!((l.latitude - 9.9333).abs() < 0.01 && (l.longitude + 84.0833).abs() < 0.01, "{l:?}");
 }
 
+#[test]
+fn apples_export_reaches_immich_with_its_album_favourite_and_hidden_photo_once() {
+    let Some(t) = live_immich::test_server() else {
+        eprintln!("no scripts/hosts.env: live test skipped");
+        return;
+    };
+    use std::io::Write;
+    let mut server = Server::connect(&t.url, false).unwrap();
+    server.login(&t.email, &t.password).unwrap();
+    let d = tempfile::tempdir().unwrap();
+    let liked = live_immich::unique_jpeg(d.path(), "IMG_0001.JPG");
+    let hidden = live_immich::unique_jpeg(d.path(), "IMG_0002.JPG");
+    let album = format!("GS Apple {}", std::process::id());
+    let part = "iCloud Photos Part 1 of 1";
+    let details = "imgName,fileChecksum,favorite,hidden,deleted,originalCreationDate,viewCount,importDate\n\
+        IMG_0001.JPG,x,yes,no,no,Saturday June 4,2022 12:11 PM GMT,0,Saturday June 4,2022 12:11 PM GMT\n\
+        IMG_0002.JPG,y,no,yes,no,Monday December 25,2023 7:05 AM GMT,0,Monday December 25,2023 7:05 AM GMT\n";
+    let zip_path = d.path().join(format!("{part}.zip"));
+    let mut z = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+    let opts = zip::write::SimpleFileOptions::default();
+    for (name, bytes) in [
+        (format!("{part}/Photos/IMG_0001.JPG"), std::fs::read(&liked).unwrap()),
+        (format!("{part}/Photos/IMG_0002.JPG"), std::fs::read(&hidden).unwrap()),
+        (format!("{part}/Photos/Photo Details.csv"), details.as_bytes().to_vec()),
+        (format!("{part}/Albums/{album}.csv"), b"Images\nIMG_0001.JPG\n".to_vec()),
+    ] {
+        z.start_file(name, opts).unwrap();
+        z.write_all(&bytes).unwrap();
+    }
+    z.finish().unwrap();
+
+    let state = Arc::new(Mutex::new(State::load(&d.path().join("state.json")).unwrap()));
+    let place = gs_core::route::Place::parse(&format!("apple-export:{}", zip_path.display())).unwrap();
+    let source = gs_core::route::source(&place, Some(&server)).unwrap();
+    let dest: Arc<dyn transfer::Destination> = Arc::new(ImmichDestination { server: server.clone(), scratch: d.path().join("sidecars") });
+    let job = Job::new(transfer::plan(&*source).unwrap());
+    transfer::check(&job, &*source, &*dest, &state).unwrap();
+    transfer::run(job.clone(), source.clone(), dest.clone(), state.clone(), d.path().join("scratch"));
+    assert_eq!(statuses(&job), vec![Status::Done, Status::Done], "{:?}", job.error.lock().unwrap());
+
+    // Again: the server says it has both (the receiving end decides).
+    let again = Job::new(transfer::plan(&*source).unwrap());
+    transfer::check(&again, &*source, &*dest, &state).unwrap();
+    assert_eq!(statuses(&again), vec![Status::AlreadyThere, Status::AlreadyThere]);
+
+    std::thread::sleep(std::time::Duration::from_secs(3)); // the server reads the sidecar in a background job
+    let id = server.albums().unwrap().into_iter().find(|a| a.name == album).expect("album made from Albums/*.csv").id;
+    let got = server.assets(Some(&id)).unwrap();
+    assert_eq!(got.len(), 1, "only the photo the album's CSV names");
+    assert!(got[0].favorite, "favourite from Photo Details.csv");
+    // The fixture photo has no date of its own, so the export's creation date stands in for it.
+    assert_eq!(got[0].taken.to_rfc3339(), "2022-06-04T12:11:00+00:00");
+    let all = server.assets(None).unwrap();
+    let h = all.iter().find(|a| Some(a.id.as_str()) == again.items.lock().unwrap().iter().find(|i| i.asset.filename == "IMG_0002.JPG").and_then(|i| i.sent_as.as_deref())).expect("hidden photo on the server");
+    assert!(h.archived, "hidden in Photos is archived in Immich");
+}
+
 /// Like iCloud Photos: a source that can't hash before sending, so only the server's "duplicate" answer can tell.
 struct NoHash(FolderSource);
 
