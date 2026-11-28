@@ -1,0 +1,178 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="720" viewBox="0 0 1100 720">
+<rect width="100%" height="100%" fill="#d0d0d0"/>
+<rect x="20.0" y="20.0" width="1060.0" height="680.0" rx="10" fill="#ffffff" stroke="#cfcfcf" stroke-width="1" />
+<path d="M20 48 V30 a10 10 0 0 1 10 -10 H1070 a10 10 0 0 1 10 10 V48 Z" fill="#e3e3e3"/>
+<line x1="20.0" y1="48.0" x2="1080.0" y2="48.0" stroke="#cfcfcf" stroke-width="1"/>
+<circle cx="36.0" cy="34.0" r="6" fill="#ff5f57"/>
+<circle cx="56.0" cy="34.0" r="6" fill="#febc2e"/>
+<circle cx="76.0" cy="34.0" r="6" fill="#28c840"/>
+<text x="550.0" y="38.5" font-size="13" font-weight="600" fill="#3a3a3a" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Gallery Syncher</text>
+<circle cx="616.0" cy="34.0" r="9" fill="#d9822b"/>
+<text x="616.0" y="37.8" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">1</text>
+<rect x="36.0" y="60.0" width="270.0" height="28.0" rx="6" fill="#ffffff" stroke="#cfcfcf" stroke-width="1" />
+<circle cx="52.0" cy="74.0" r="4.5" fill="#222222"/>
+<text x="64.0" y="78.5" font-size="13" font-weight="600" fill="#222222" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Home server</text>
+<text x="156.0" y="78.5" font-size="12" font-weight="400" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Signed in</text>
+<path d="M287 72 l4 4 l4 -4" stroke="#6e6e6e" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="36.0" cy="58.0" r="9" fill="#d9822b"/>
+<text x="36.0" y="61.8" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">2</text>
+<rect x="990.0" y="60.0" width="32.0" height="28.0" rx="6" fill="#efefef" stroke="#cfcfcf" stroke-width="1" />
+<path d="M1002 66 h8 l-1 5 l3 3 h-12 l3 -3 z M1006 74 v6" stroke="#222222" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="988.0" cy="58.0" r="9" fill="#d9822b"/>
+<text x="988.0" y="61.8" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">3</text>
+<rect x="1032.0" y="60.0" width="32.0" height="28.0" rx="6" fill="#efefef" stroke="#cfcfcf" stroke-width="1" />
+<line x1="1042.0" y1="70.0" x2="1054.0" y2="70.0" stroke="#222222" stroke-width="1.4"/>
+<line x1="1042.0" y1="74.0" x2="1054.0" y2="74.0" stroke="#222222" stroke-width="1.4"/>
+<line x1="1042.0" y1="78.0" x2="1054.0" y2="78.0" stroke="#222222" stroke-width="1.4"/>
+<circle cx="1066.0" cy="58.0" r="9" fill="#d9822b"/>
+<text x="1066.0" y="61.8" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">4</text>
+<line x1="20.0" y1="100.0" x2="1080.0" y2="100.0" stroke="#cfcfcf" stroke-width="1"/>
+<circle cx="36.0" cy="110.0" r="9" fill="#d9822b"/>
+<text x="36.0" y="113.8" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">5</text>
+<text x="36.0" y="132.0" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">From</text>
+<rect x="76.0" y="114.0" width="150.0" height="26.0" rx="6" fill="#ffffff" stroke="#cfcfcf" stroke-width="1" />
+<text x="86.0" y="131.5" font-size="13" font-weight="400" fill="#222222" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">iCloud Photos</text>
+<path d="M209 125.0 l4 4 l4 -4" stroke="#6e6e6e" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="238.0" y="132.0" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Photos library on this Mac</text>
+<path d="M528.0 127 h22 m-5 -5 l5 5 l-5 5" stroke="#6e6e6e" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="566.0" y="132.0" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">To</text>
+<rect x="590.0" y="114.0" width="150.0" height="26.0" rx="6" fill="#ffffff" stroke="#cfcfcf" stroke-width="1" />
+<text x="600.0" y="131.5" font-size="13" font-weight="400" fill="#222222" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Immich</text>
+<path d="M723.0 125.0 l4 4 l4 -4" stroke="#6e6e6e" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="36.0" y="152.0" width="1028.0" height="28.0" rx="6" fill="#f4f4f4" stroke="#cfcfcf" stroke-width="1" />
+<circle cx="52.0" cy="166.0" r="6.5" fill="none" stroke="#6e6e6e" stroke-width="1.5"/>
+<path d="M52 164.5 v4.5 M52 162 v0.2" stroke="#6e6e6e" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="66.0" y="170.5" font-size="12.5" font-weight="400" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Originals kept only in iCloud are downloaded first.</text>
+<rect x="794.9" y="159.0" width="14.0" height="14.0" rx="3" fill="#ffffff" stroke="#6e6e6e" stroke-width="1" />
+<text x="816.9" y="170.5" font-size="13" font-weight="400" fill="#222222" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Also upload originals of edited photos</text>
+<circle cx="36.0" cy="150.0" r="10.5" fill="#d9822b"/>
+<text x="36.0" y="153.8" font-size="9.5" font-weight="700" fill="#ffffff" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">15</text>
+<rect x="36.0" y="192.0" width="197.6" height="52.0" rx="6" fill="#f4f4f4" stroke="#cfcfcf" stroke-width="1" />
+<text x="48.0" y="212.0" font-size="12" font-weight="400" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Photos</text>
+<text x="48.0" y="233.0" font-size="17" font-weight="500" fill="#222222" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">24,031</text>
+<rect x="243.6" y="192.0" width="197.6" height="52.0" rx="6" fill="#f4f4f4" stroke="#cfcfcf" stroke-width="1" />
+<text x="255.6" y="212.0" font-size="12" font-weight="400" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Videos</text>
+<text x="255.6" y="233.0" font-size="17" font-weight="500" fill="#222222" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">1,212</text>
+<rect x="451.2" y="192.0" width="197.6" height="52.0" rx="6" fill="#f4f4f4" stroke="#cfcfcf" stroke-width="1" />
+<text x="463.2" y="212.0" font-size="12" font-weight="400" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Total size</text>
+<text x="463.2" y="233.0" font-size="17" font-weight="500" fill="#222222" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">212 GB</text>
+<rect x="658.8" y="192.0" width="197.6" height="52.0" rx="6" fill="#f4f4f4" stroke="#cfcfcf" stroke-width="1" />
+<text x="670.8" y="212.0" font-size="12" font-weight="400" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Already there</text>
+<text x="670.8" y="233.0" font-size="17" font-weight="500" fill="#222222" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">0</text>
+<rect x="866.4" y="192.0" width="197.6" height="52.0" rx="6" fill="#f4f4f4" stroke="#cfcfcf" stroke-width="1" />
+<text x="878.4" y="212.0" font-size="12" font-weight="400" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">To transfer</text>
+<text x="878.4" y="233.0" font-size="17" font-weight="600" fill="#222222" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">25,243</text>
+<circle cx="36.0" cy="188.0" r="9" fill="#d9822b"/>
+<text x="36.0" y="191.8" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">6</text>
+<rect x="36.0" y="258.0" width="533.7" height="26.0" rx="6" fill="#efefef" stroke="#cfcfcf" stroke-width="1" />
+<rect x="38.0" y="260.0" width="85.6" height="22.0" rx="5" fill="#ffffff" stroke="#cfcfcf" stroke-width="1" />
+<text x="80.8" y="275.5" font-size="12" font-weight="600" fill="#222222" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">All 25,243</text>
+<text x="179.1" y="275.5" font-size="12" font-weight="400" fill="#222222" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Waiting 25,243</text>
+<line x1="234.6" y1="265.0" x2="234.6" y2="277.0" stroke="#cfcfcf" stroke-width="1"/>
+<text x="272.6" y="275.5" font-size="12" font-weight="400" fill="#222222" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Active 0</text>
+<line x1="310.6" y1="265.0" x2="310.6" y2="277.0" stroke="#cfcfcf" stroke-width="1"/>
+<text x="343.7" y="275.5" font-size="12" font-weight="400" fill="#222222" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Done 0</text>
+<line x1="376.7" y1="265.0" x2="376.7" y2="277.0" stroke="#cfcfcf" stroke-width="1"/>
+<text x="435.6" y="275.5" font-size="12" font-weight="400" fill="#222222" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Already there 0</text>
+<line x1="494.4" y1="265.0" x2="494.4" y2="277.0" stroke="#cfcfcf" stroke-width="1"/>
+<text x="531.1" y="275.5" font-size="12" font-weight="400" fill="#222222" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Failed 0</text>
+<circle cx="36.0" cy="254.0" r="9" fill="#d9822b"/>
+<text x="36.0" y="257.8" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">7</text>
+<rect x="772.0" y="258.0" width="84.0" height="26.0" rx="6" fill="#efefef" stroke="#cfcfcf" stroke-width="1" />
+<text x="814.0" y="275.5" font-size="13" font-weight="400" fill="#222222" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Select All</text>
+<rect x="864.0" y="258.0" width="96.0" height="26.0" rx="6" fill="#efefef" stroke="#cfcfcf" stroke-width="1" />
+<text x="912.0" y="275.5" font-size="13" font-weight="400" fill="#222222" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Deselect All</text>
+<rect x="968.0" y="258.0" width="96.0" height="26.0" rx="6" fill="#ffffff" stroke="#e2e2e2" stroke-width="1" />
+<text x="1016.0" y="275.5" font-size="13" font-weight="400" fill="#b4b4b4" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Retry Failed</text>
+<circle cx="772.0" cy="254.0" r="9" fill="#d9822b"/>
+<text x="772.0" y="257.8" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">8</text>
+<rect x="581.7" y="258.0" width="178.3" height="26.0" rx="13" fill="#ffffff" stroke="#cfcfcf" stroke-width="1" />
+<circle cx="596.7" cy="270.0" r="4.5" fill="none" stroke="#6e6e6e" stroke-width="1.5"/>
+<line x1="600.2" y1="273.5" x2="603.2" y2="276.5" stroke="#6e6e6e" stroke-width="1.5"/>
+<text x="609.7" y="275.5" font-size="12.5" font-weight="400" fill="#b4b4b4" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Find</text>
+<circle cx="581.7" cy="254.0" r="10.5" fill="#d9822b"/>
+<text x="581.7" y="257.8" font-size="9.5" font-weight="700" fill="#ffffff" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">17</text>
+<line x1="20.0" y1="632.0" x2="1080.0" y2="632.0" stroke="#cfcfcf" stroke-width="1"/>
+<rect x="36.0" y="648.0" width="560.0" height="8.0" rx="4" fill="#e2e2e2" />
+<text x="36.0" y="676.0" font-size="13" font-weight="500" fill="#222222" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Ready  ·  25,243 to transfer</text>
+<text x="596.0" y="676.0" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="end" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif"></text>
+<circle cx="26.0" cy="652.0" r="10.5" fill="#d9822b"/>
+<text x="26.0" y="655.8" font-size="9.5" font-weight="700" fill="#ffffff" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">11</text>
+<rect x="772.0" y="648.0" width="92.0" height="26.0" rx="6" fill="#ffffff" stroke="#e2e2e2" stroke-width="1" />
+<text x="818.0" y="665.5" font-size="13" font-weight="400" fill="#b4b4b4" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Cancel</text>
+<rect x="872.0" y="648.0" width="92.0" height="26.0" rx="6" fill="#ffffff" stroke="#e2e2e2" stroke-width="1" />
+<text x="918.0" y="665.5" font-size="13" font-weight="400" fill="#b4b4b4" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Pause</text>
+<rect x="972.0" y="648.0" width="92.0" height="26.0" rx="6" fill="#3d3d3d" />
+<text x="1018.0" y="665.5" font-size="13" font-weight="600" fill="#ffffff" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Start</text>
+<circle cx="772.0" cy="644.0" r="10.5" fill="#d9822b"/>
+<text x="772.0" y="647.8" font-size="9.5" font-weight="700" fill="#ffffff" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">12</text>
+<rect x="36.0" y="296.0" width="1028.0" height="322.0" rx="6" fill="#ffffff" stroke="#cfcfcf" stroke-width="1" />
+<text x="96.0" y="314.0" font-size="12" font-weight="600" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Name</text>
+<text x="700.0" y="314.0" font-size="12" font-weight="600" fill="#6e6e6e" text-anchor="end" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Size</text>
+<text x="740.0" y="314.0" font-size="12" font-weight="600" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">State</text>
+<line x1="36.0" y1="322.0" x2="1064.0" y2="322.0" stroke="#cfcfcf" stroke-width="1"/>
+<rect x="48.0" y="331.0" width="14.0" height="14.0" rx="3" fill="#3d3d3d" />
+<path d="M51 338 l3 3 l5 -6" stroke="#ffffff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="78.0" cy="338.0" r="6" fill="none" stroke="#6e6e6e" stroke-width="1.5"/>
+<text x="96.0" y="342.5" font-size="13" font-weight="400" fill="#222222" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">IMG_0001.HEIC</text>
+<text x="700.0" y="342.5" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="end" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">2.8 MB</text>
+<text x="740.0" y="342.5" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Waiting</text>
+<line x1="37.0" y1="353.0" x2="1063.0" y2="353.0" stroke="#e2e2e2" stroke-width="1"/>
+<rect x="48.0" y="361.0" width="14.0" height="14.0" rx="3" fill="#3d3d3d" />
+<path d="M51 368 l3 3 l5 -6" stroke="#ffffff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="78.0" cy="368.0" r="6" fill="none" stroke="#6e6e6e" stroke-width="1.5"/>
+<text x="96.0" y="372.5" font-size="13" font-weight="400" fill="#222222" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">IMG_0002.HEIC</text>
+<text x="700.0" y="372.5" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="end" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">3.0 MB</text>
+<text x="740.0" y="372.5" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Waiting</text>
+<line x1="37.0" y1="383.0" x2="1063.0" y2="383.0" stroke="#e2e2e2" stroke-width="1"/>
+<rect x="48.0" y="391.0" width="14.0" height="14.0" rx="3" fill="#3d3d3d" />
+<path d="M51 398 l3 3 l5 -6" stroke="#ffffff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="78.0" cy="398.0" r="6" fill="none" stroke="#6e6e6e" stroke-width="1.5"/>
+<text x="96.0" y="402.5" font-size="13" font-weight="400" fill="#222222" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">IMG_0002 (Live Photo).MOV</text>
+<text x="700.0" y="402.5" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="end" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">2.1 MB</text>
+<text x="740.0" y="402.5" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Waiting</text>
+<line x1="37.0" y1="413.0" x2="1063.0" y2="413.0" stroke="#e2e2e2" stroke-width="1"/>
+<rect x="48.0" y="421.0" width="14.0" height="14.0" rx="3" fill="#3d3d3d" />
+<path d="M51 428 l3 3 l5 -6" stroke="#ffffff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="78.0" cy="428.0" r="6" fill="none" stroke="#6e6e6e" stroke-width="1.5"/>
+<text x="96.0" y="432.5" font-size="13" font-weight="400" fill="#222222" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">IMG_0003.JPG</text>
+<text x="700.0" y="432.5" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="end" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">4.2 MB</text>
+<text x="740.0" y="432.5" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Waiting</text>
+<line x1="37.0" y1="443.0" x2="1063.0" y2="443.0" stroke="#e2e2e2" stroke-width="1"/>
+<rect x="48.0" y="451.0" width="14.0" height="14.0" rx="3" fill="#3d3d3d" />
+<path d="M51 458 l3 3 l5 -6" stroke="#ffffff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="78.0" cy="458.0" r="6" fill="none" stroke="#6e6e6e" stroke-width="1.5"/>
+<text x="96.0" y="462.5" font-size="13" font-weight="400" fill="#222222" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">IMG_0004.HEIC</text>
+<text x="700.0" y="462.5" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="end" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">2.6 MB</text>
+<text x="740.0" y="462.5" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Waiting</text>
+<line x1="37.0" y1="473.0" x2="1063.0" y2="473.0" stroke="#e2e2e2" stroke-width="1"/>
+<rect x="48.0" y="481.0" width="14.0" height="14.0" rx="3" fill="#3d3d3d" />
+<path d="M51 488 l3 3 l5 -6" stroke="#ffffff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="78.0" cy="488.0" r="6" fill="none" stroke="#6e6e6e" stroke-width="1.5"/>
+<text x="96.0" y="492.5" font-size="13" font-weight="400" fill="#222222" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">IMG_0005.MOV</text>
+<text x="700.0" y="492.5" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="end" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">96 MB</text>
+<text x="740.0" y="492.5" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Waiting</text>
+<line x1="37.0" y1="503.0" x2="1063.0" y2="503.0" stroke="#e2e2e2" stroke-width="1"/>
+<rect x="48.0" y="511.0" width="14.0" height="14.0" rx="3" fill="#3d3d3d" />
+<path d="M51 518 l3 3 l5 -6" stroke="#ffffff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="78.0" cy="518.0" r="6" fill="none" stroke="#6e6e6e" stroke-width="1.5"/>
+<text x="96.0" y="522.5" font-size="13" font-weight="400" fill="#222222" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">IMG_0006.HEIC</text>
+<text x="700.0" y="522.5" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="end" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">2.9 MB</text>
+<text x="740.0" y="522.5" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Waiting</text>
+<line x1="37.0" y1="533.0" x2="1063.0" y2="533.0" stroke="#e2e2e2" stroke-width="1"/>
+<rect x="48.0" y="541.0" width="14.0" height="14.0" rx="3" fill="#3d3d3d" />
+<path d="M51 548 l3 3 l5 -6" stroke="#ffffff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="78.0" cy="548.0" r="6" fill="none" stroke="#6e6e6e" stroke-width="1.5"/>
+<text x="96.0" y="552.5" font-size="13" font-weight="400" fill="#222222" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">IMG_0007.HEIC</text>
+<text x="700.0" y="552.5" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="end" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">3.1 MB</text>
+<text x="740.0" y="552.5" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Waiting</text>
+<line x1="37.0" y1="563.0" x2="1063.0" y2="563.0" stroke="#e2e2e2" stroke-width="1"/>
+<rect x="48.0" y="571.0" width="14.0" height="14.0" rx="3" fill="#3d3d3d" />
+<path d="M51 578 l3 3 l5 -6" stroke="#ffffff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="78.0" cy="578.0" r="6" fill="none" stroke="#6e6e6e" stroke-width="1.5"/>
+<text x="96.0" y="582.5" font-size="13" font-weight="400" fill="#222222" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">IMG_0008.HEIC</text>
+<text x="700.0" y="582.5" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="end" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">2.7 MB</text>
+<text x="740.0" y="582.5" font-size="13" font-weight="400" fill="#6e6e6e" text-anchor="start" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">Waiting</text>
+<circle cx="36.0" cy="338.0" r="9" fill="#d9822b"/>
+<text x="36.0" y="341.8" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">9</text>
+</svg>

@@ -1,0 +1,83 @@
+//! Folder → Immich → folder against the throwaway test server (`scripts/hosts.env`); skipped without it.
+
+mod live_immich;
+
+use gs_core::folder::{FolderDestination, FolderSource};
+use gs_core::immich::Server;
+use gs_core::immich_route::{ImmichDestination, ImmichSource};
+use gs_core::state::{sha1_file, State};
+use gs_core::transfer::{self, Job, Status};
+use std::sync::{Arc, Mutex};
+
+fn statuses(job: &Job) -> Vec<Status> {
+    job.items.lock().unwrap().iter().map(|i| i.status.clone()).collect()
+}
+
+#[test]
+fn a_folder_goes_up_once_and_comes_back_with_its_metadata() {
+    let Some(t) = live_immich::test_server() else {
+        eprintln!("no scripts/hosts.env: live test skipped");
+        return;
+    };
+    let mut server = Server::connect(&t.url, false).unwrap();
+    server.login(&t.email, &t.password).unwrap();
+    let types = server.media_types().unwrap();
+
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("src");
+    std::fs::create_dir_all(src.join("Trip")).unwrap();
+    live_immich::unique_jpeg(&src.join("Trip"), "beach.jpg");
+    live_immich::unique_jpeg(&src, "plain.jpg");
+    std::fs::write(
+        src.join("Trip/beach.jpg.xmp"),
+        "<x:xmpmeta><rdf:Description exif:GPSLatitude=\"9,56.000000N\" exif:GPSLongitude=\"84,5.000000W\" xmp:Rating=\"5\"><dc:description><rdf:Alt><rdf:li>Sunset</rdf:li></rdf:Alt></dc:description></rdf:Description></x:xmpmeta>",
+    )
+    .unwrap();
+    let state = Arc::new(Mutex::new(State::load(&d.path().join("state.json")).unwrap()));
+
+    // Up.
+    let source: Arc<dyn transfer::Source> = Arc::new(FolderSource::new(&src, Some(types)));
+    let dest: Arc<dyn transfer::Destination> = Arc::new(ImmichDestination { server: server.clone(), scratch: d.path().join("scratch") });
+    let job = Job::new(transfer::plan(&*source).unwrap());
+    assert_eq!(job.items.lock().unwrap().len(), 2);
+    transfer::check(&job, &*source, &*dest, &state).unwrap();
+    assert!(statuses(&job).iter().all(|s| *s == Status::Waiting));
+    transfer::run(job.clone(), source.clone(), dest.clone(), state.clone(), d.path().join("scratch"));
+    assert_eq!(statuses(&job), vec![Status::Done, Status::Done], "{:?}", statuses(&job));
+    let beach_id = job.items.lock().unwrap().iter().find(|i| i.asset.filename == "beach.jpg").unwrap().sent_as.clone().unwrap();
+
+    // Again: the server already has both.
+    let again = Job::new(transfer::plan(&*source).unwrap());
+    transfer::check(&again, &*source, &*dest, &state).unwrap();
+    assert_eq!(statuses(&again), vec![Status::AlreadyThere, Status::AlreadyThere]);
+
+    // The sidecar's favourite reached the server, put it in an album, then bring it back down.
+    let album = server.create_album(&format!("GS route {}", std::process::id())).unwrap();
+    server.add_to_album(&album, std::slice::from_ref(&beach_id)).unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(3)); // the server reads the sidecar in a background job
+    let back: Arc<dyn transfer::Source> = Arc::new(ImmichSource::new(server.clone(), vec![album]));
+    let out = d.path().join("out");
+    let fdest: Arc<dyn transfer::Destination> = Arc::new(FolderDestination { root: out.clone() });
+    let down = Job::new(transfer::plan(&*back).unwrap());
+    {
+        let items = down.items.lock().unwrap();
+        assert_eq!(items.len(), 1);
+        assert!(items[0].asset.favorite, "favourite from the sidecar");
+        assert_eq!(items[0].asset.description.as_deref(), Some("Sunset"));
+        let l = items[0].asset.location.unwrap();
+        assert!((l.latitude - 9.9333).abs() < 0.01 && (l.longitude + 84.0833).abs() < 0.01, "{l:?}");
+    }
+    transfer::check(&down, &*back, &*fdest, &state).unwrap();
+    transfer::run(down.clone(), back.clone(), fdest.clone(), state.clone(), d.path().join("scratch2"));
+    assert_eq!(statuses(&down), vec![Status::Done]);
+    let got = std::fs::read_dir(&out).unwrap().next().unwrap().unwrap().path();
+    let file = got.join("beach.jpg");
+    assert_eq!(sha1_file(&file).unwrap(), sha1_file(&src.join("Trip/beach.jpg")).unwrap(), "same bytes");
+    let xmp = std::fs::read_to_string(got.join("beach.jpg.xmp")).unwrap();
+    assert!(xmp.contains("Sunset") && xmp.contains("xmp:Rating=\"5\""));
+
+    // And down again: already there.
+    let again_down = Job::new(transfer::plan(&*back).unwrap());
+    transfer::check(&again_down, &*back, &*fdest, &state).unwrap();
+    assert_eq!(statuses(&again_down), vec![Status::AlreadyThere]);
+}

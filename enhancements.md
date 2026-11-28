@@ -1,0 +1,26 @@
+# Enhancements
+
+- [ ] 2026-11-28 (Mac, Linux, Windows): A Rust egui app that uploads photos, videos and their metadata to an Immich server the same way the Immich Android and iOS apps do, signing in with the server's URL, email and password like the mobile app. Work locally until there is a working prototype.
+  - [ ] Mac
+  - [ ] Linux
+  - [ ] Windows
+- [ ] 2026-11-28 (Mac, Linux, Windows): Upload every asset inside a chosen folder (and its subfolders) to the Immich server.
+  - [ ] Mac
+  - [ ] Linux
+  - [ ] Windows
+- [ ] 2026-11-28 (Mac, Linux, Windows): Transfer assets from iCloud Photos to Immich and from Immich to iCloud Photos, if a way can be found.
+  - [ ] Mac
+  - [ ] Linux
+  - [ ] Windows
+- [ ] 2026-11-28 (Mac, Linux, Windows): Transfer assets from Google Photos to Immich and from Immich to Google Photos, if a way can be found.
+  - [ ] Mac
+  - [ ] Linux
+  - [ ] Windows
+- [x] 2026-11-28: Evaluate apps whose components can do part or all of this, including apps made for other purposes: what their components can do for us matters, not what the apps are for.
+- [x] 2026-11-28: Evaluate whether direct transfers are possible (Google Photos → Immich, Immich → Google Photos, iCloud Photos → Immich, Immich → iCloud Photos), look for existing apps that already do them, and see whether codigus can get us that functionality.
+- [x] 2026-11-28: Evaluate these tools for Google Photos → Immich: GooglePhotosTakeoutHelper, GooglePhotosMatcher, digiKam's Google Photos import, gitmoo-goog, the Photos+ Chrome extension and googlephotos2nextcloud; a downloader plus our own upload, treating the files as local assets, is an acceptable route.
+- [x] 2026-11-28: Look into connectors that work through Apple's and Google's own Mac apps; a private, Mac-only app (just for Herbert) is acceptable if that is what it takes.
+- [ ] 2026-11-28 (Mac, Linux, Windows): Transfers both ways between a local folder, Google Photos, iCloud Photos and Immich, and any other combination of them (folder ⇄ Google, folder ⇄ iCloud, Google ⇄ iCloud) where it is possible without too much complexity. Mockups approved.
+  - [ ] Mac
+  - [ ] Linux
+  - [ ] Windows

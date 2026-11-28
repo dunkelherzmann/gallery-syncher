@@ -1,0 +1,9 @@
+[package]
+name = "gallery-syncher"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+gs-core = { path = "../core" }
+serde_json = "1"

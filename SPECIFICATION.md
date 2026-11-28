@@ -1,0 +1,194 @@
+# Gallery Syncher: specification
+
+Gallery Syncher moves photos and videos, with their metadata, between four places: a folder, Immich, iCloud Photos
+and Google Photos, from any one to any other where a free route exists. It uploads to Immich the way the Immich
+mobile apps do. One Rust core and one
+egui window on macOS, Linux and Windows; the Mac version is the reference and is built first.
+
+Status: mockups approved 2026-11-28; any-to-any routes asked for the same day (renamed from Immich Syncher then).
+Building starts on the Mac. Each section cites the survey finding (`fnd_N`) it
+rests on; the evidence is in `.investigation/` (untracked).
+
+## 1. Signing in to Immich (fnd_1, fnd_5)
+
+- The user types the server URL, email and password, as in the mobile app.
+- The app reads `GET <url>/.well-known/immich` and uses its `api.endpoint` if present, else `<url>/api`. It then
+  checks `GET /api/server/ping` and `GET /api/server/version`.
+- `POST /api/auth/login` with `{email, password}` returns an `accessToken`. The app sends it on every call as the
+  `x-immich-user-token` header. The password is never stored; the token is.
+- Saved servers each have a Name, a URL, an email and a token. They are kept in the app's own vault behind an
+  Administrator Password, never in the Keychain. Sign Out calls `POST /api/auth/logout` and deletes the token.
+- Version handling: on servers before v3.0 the app also sends `deviceAssetId` and `deviceId` with each upload; on
+  v3.0 and later it doesn't.
+- A self-signed certificate is refused by default. Trusting it is a choice per server, with a warning.
+
+## 2. Uploading (fnd_2, fnd_3, fnd_4)
+
+Every source ends in the same upload pipeline:
+
+1. **Find** the files and keep the ones whose extension is in the server's `GET /api/server/media-types`.
+2. **Hash** each file with SHA-1, read in a stream, never loaded whole.
+3. **Ask the server** which hashes it already has: `POST /api/assets/bulk-upload-check`, in batches of 5,000 (as the Immich CLI does).
+   Files it has count as "already on the server" and are skipped.
+4. **Upload** each new file with one multipart `POST /api/assets`. The text fields go first: `fileCreatedAt`,
+   `fileModifiedAt`, `filename`, `isFavorite`, `duration` for videos, `visibility`, plus `livePhotoVideoId`
+   when paired. Then the `assetData` file part and, when present, `sidecarData`. A `201` means created and a
+   `200` means duplicate; both count as done.
+5. **Remember** each done file in the app's local state: path, size, modified time, SHA-1 and the asset id.
+   A file whose size and modified time are unchanged is not hashed again on the next run.
+
+The rules:
+
+- **Three uploads at a time** (the mobile app's figure). Each failure is retried 3 times with growing waits, then
+  listed as failed with the server's message. Pause, Resume and Cancel act between files; a cancelled upload
+  leaves nothing half-made on the server.
+- **Dates:** `fileCreatedAt` is the file's capture date when the source knows it (PhotoKit, Takeout JSON),
+  otherwise the file's own creation time. `fileModifiedAt` is its modified time. The server overrides both from
+  EXIF when the file has it.
+- **Live Photos:** the motion video is uploaded first with `visibility=hidden`, then the still with
+  `livePhotoVideoId` set to the video's asset id (as iOS does). In a folder, a pair is a still (HEIC/JPG) and a
+  MOV with the same name.
+- **Sidecars:** `<file>.xmp`, or else `<name>.xmp`, is attached as `sidecarData` (as the Immich CLI does).
+- **Media is never changed or transcoded.** The bytes uploaded are the source's bytes.
+
+## 3. Sources and destinations
+
+Every transfer is one **source** feeding one **destination** through a shared asset record: the file's bytes (never
+changed), its capture date, location, description, favourite flag, albums and Live Photo partner. Each source fills
+what it knows; each destination keeps what it can. So any source works with any destination, and the window warns
+before a transfer about what the destination will drop.
+
+| Source | Mac | Linux | Windows | Finding |
+|---|---|---|---|---|
+| Folder (with `.xmp` sidecars when present) | yes | yes | yes | fnd_2, fnd_3 |
+| Immich (albums or everything; metadata from the API) | yes | yes | yes | fnd_1 |
+| iCloud Photos | the Photos library (PhotoKit) | Apple's data export | Apple's data export, or the iCloud for Windows Photos folder | fnd_6, fnd_7 |
+| Google Photos | Takeout, from Drive or files | same | same | fnd_8, fnd_10, fnd_11, fnd_17 |
+
+| Destination | Mac | Linux | Windows | Keeps | Finding |
+|---|---|---|---|---|---|
+| Immich | yes | yes | yes | everything (location and description through an `.xmp` sidecar when not in the file) | fnd_2 |
+| Folder | yes | yes | yes | everything: an `.xmp` sidecar beside each file, a subfolder per album, the capture date as modified time | — |
+| iCloud Photos | Photos library import (PhotoKit) | not offered (section 3.3) | files into the iCloud for Windows Photos folder | Mac: everything; Windows: only what is inside the file | fnd_6, fnd_14 |
+| Google Photos | Library API upload | same | same | description and app-made albums; date and location only from inside the file; no favourites | fnd_9 |
+
+A source and destination that are the same place (Immich to Immich, Google to Google) are not offered.
+
+### 3.1 Folder → Immich
+
+- The user picks a folder by button or by dropping it on the window. Subfolders are included, and hidden files and
+  folders are left out.
+- Before uploading, the window shows how many photos and videos it found, their total size, and how many the server
+  already has.
+
+### 3.2 iCloud Photos on the Mac (fnd_6)
+
+- The app reads the Mac's Photos library through PhotoKit (`objc2-photos`), so iCloud Photos is reached through
+  Photos.app's own sync. It needs no Apple sign-in and works with Advanced Data Protection. macOS asks once for
+  access to Photos.
+- **To Immich:** the app uploads each asset's original resource, with its capture date and favourite flag, and
+  Live Photo pairs as in section 2. When "Optimise Mac Storage" leaves only a preview on the Mac, PhotoKit
+  downloads the original from iCloud first, with progress shown. Edited photos are uploaded as edited; the
+  original is kept as well when "Also upload originals of edited photos" is on (off by default). Albums are
+  matched to Immich albums by name, created when missing, as the mobile app does (`POST /api/albums`,
+  `PUT /api/albums/{id}/assets`). Later runs read only what changed, using PhotoKit's change tokens.
+- **From Immich:** the user picks Immich albums, or everything. The app downloads each original
+  (`GET /api/assets/{id}/original`) to a private temporary folder and imports it into Photos with PhotoKit, setting
+  the capture date, location, favourite flag and album. Live Photos are imported as a pair. The temporary copy is
+  deleted after a successful import. Photos then syncs the import to iCloud.
+- macOS 27's `PHAssetResourceUploadJob` (Photos uploads in the background itself) is tried as a prototype step.
+  It replaces the in-app upload only if tests show it sends Immich's multipart form correctly.
+
+### 3.3 iCloud Photos on Linux and Windows (fnd_7)
+
+- **Direct route, pending his decision (section 7):** the icloud.com web service, as Fuji (Rust, MIT) does it
+  (fnd_14). It reads the library with albums, and uploads files whose date and location iCloud reads from the
+  file itself; it can set favourites afterwards. It needs his Apple ID sign-in with two-factor authentication,
+  "Access iCloud Data on the Web" when Advanced Data Protection is on, and it goes against Apple's terms on
+  automated access.
+- The supported route without that is **Apple's data export** (privacy.apple.com → "Transfer a copy of your data" / "Request a
+  copy"). The user downloads the archive; the app reads the folder and its CSV files (dates, favourites, albums)
+  and uploads as in section 2. It needs no sign-in from the app.
+- On Windows, the iCloud for Windows Photos folder can also be chosen as a plain folder (section 3.1).
+- Without the web route, writing into iCloud Photos from Linux or Windows keeps only the files (the iCloud for
+  Windows Photos folder), so the window says full metadata needs the Mac.
+
+### 3.4 Google Photos → Immich (fnd_8, fnd_10)
+
+- No free, official route reads a Google Photos library directly any more (fnd_11). The closest to direct: the user
+  sets up, once, a Takeout of Google Photos delivered to Google Drive and scheduled every two months; the app finds
+  the archives in Drive (`drive.readonly`, with the same Google Cloud project as section 3.5) and fetches them
+  itself. On the Mac, when Google Drive for desktop is installed, the archives also appear as files in its folder,
+  so the app reads them there with no Google sign-in of its own (fnd_17). The user can also point the app at
+  downloaded `.zip` or `.tgz` files or an unpacked folder. The archives are read in place and never unpacked to disk in full.
+- Each photo or video is matched to its JSON file by our own rules. They are tried in order: the exact name; the
+  JSON's `title`; names compared NFC-normalised and case-folded; the last `(N)` duplicate index, wherever Takeout
+  put it; the `supplemental-metadata` infix, itself possibly cut short; names cut to 46, 47, 50 or 51 characters;
+  Live Photo and Pixel motion videos (`.MP`, `.MV`) taking the still's JSON; and `-edited` copies, including
+  localised and cut-short suffixes (fnd_16). A match found only by a loose rule (for example a video using a
+  photo's JSON) gives the date but not the location. When several files could match one JSON, none is matched
+  and the file is listed for the user. From the JSON the app takes the capture time (`photoTakenTime`), the description, the favourite
+  flag, the archived state and the location. The location and description go into an XMP sidecar sent with the
+  upload, because the server takes GPS only from EXIF or a sidecar. Album folders become Immich albums.
+  "Trashed" items are left out.
+- The matching rules are written by us from the behaviour documented in the survey; immich-go's AGPL code is not
+  used.
+
+### 3.5 Immich → Google Photos (fnd_9)
+
+- Google's Library API allows uploading and creating albums the app made (`photoslibrary.appendonly`), and nothing
+  else since 31 March 2025. The app can't read or change anything already in Google Photos.
+- The user creates their own free Google Cloud project and OAuth client once, following the app's step-by-step
+  guide; the app never ships a shared client id. Sign-in uses the system browser with PKCE and a loopback address.
+  The refresh token goes into the app's vault.
+- The app downloads each Immich original, uploads its bytes (`POST /v1/uploads`), then creates the media item
+  (`mediaItems:batchCreate`) with the Immich description, adding it to an app-made album named after the Immich
+  album. Google reads the capture date from the file's EXIF. Favourites can't be set through the API, so the
+  window says so.
+
+### 3.6 Immich → Folder
+
+- Downloads the chosen albums, or everything, as originals into a folder, one subfolder per album. Each file keeps
+  the server's file name and gets its capture date as its modified time. Files already there with the same SHA-1
+  are skipped.
+
+## 4. The window (to be drawn as a rough mockup first)
+
+One window. Its header row has the server picker with sign-in state, the 📌 Keep on Top button and, at the right
+end, ☰. Below it:
+
+- **From** and **To** pickers. Sources: Folder, iCloud Photos (Mac) or Apple export, Google Takeout, Immich.
+  Destinations: Immich, iCloud Photos (Mac), Google Photos, Folder.
+- **Scan summary:** photos, videos, total size, already on the destination, to transfer.
+- **Transfer list:** one row per file, with name, size, state (waiting, hashing, uploading %, done, already
+  there, failed with reason) and a filter for each state. Select All and Deselect All, and Retry Failed.
+- **Footer:** overall progress, speed, time left, and Start / Pause / Cancel.
+- **☰ menu:** Servers…, Google account…, Settings…, Back Up App Data…, Restore App Data…, Help, About.
+
+Every control has hover text, a VoiceOver label and, where it is a command, a menu item and shortcut. Light and dark
+follow the system.
+
+## 5. Command line and MCP
+
+The same core as `gallery-syncher` on the command line: `servers`, `login`, `scan`, `upload <folder>`,
+`import-takeout <path>`, `import-apple-export <path>`, `photos-to-immich`, `immich-to-photos`, `immich-to-google`,
+`download`, and `status`, each with `--json`. A built-in MCP server exposes the same commands. The feature tests
+use them.
+
+## 6. Data
+
+- App data: the vault (server tokens, Google refresh token), the upload state, and settings, in the app's data
+  folder. Back Up and Restore export and import it as one file, still encrypted.
+- An unreadable state file is an error shown to the user, never treated as "nothing uploaded".
+- The app never deletes anything on the server, in Photos, in Google Photos or on disk, except its own temporary
+  copies.
+
+## 7. Not decided yet
+
+- Whether to build the icloud.com web route for Linux and Windows (section 3.3), given Apple's terms.
+- Google's own Takeout transfer to iCloud Photos (fnd_13) plus the Mac route gives Google → iCloud → Immich with
+  official steps only; the app's guide can describe it, nothing to build.
+
+- Whether "album per folder" is offered for folder uploads (the Immich CLI has it); not built until asked.
+- How motion photos and GPS fare in Google's upload (unverified in the survey).
+- The data export's layout for Live Photos and edits (unverified).

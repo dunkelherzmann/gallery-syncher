@@ -1,0 +1,103 @@
+//! Against the throwaway test server named in `scripts/hosts.env` (never a real server). Skipped when that file is
+//! missing, so the tests still pass on a machine without the test server.
+
+use chrono::{TimeZone, Utc};
+use gs_core::asset::{Asset, Kind, Origin};
+use gs_core::immich::Server;
+use std::path::{Path, PathBuf};
+
+pub struct TestServer {
+    pub url: String,
+    pub email: String,
+    pub password: String,
+}
+
+pub fn test_server() -> Option<TestServer> {
+    let env = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/hosts.env");
+    let text = std::fs::read_to_string(env).ok()?;
+    let get = |k: &str| {
+        text.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).map(|v| v.trim().to_string())
+    };
+    Some(TestServer { url: get("IMMICH_TEST_URL")?, email: get("IMMICH_TEST_EMAIL")?, password: get("IMMICH_TEST_PASSWORD")? })
+}
+
+/// A copy of the fixture JPEG with random bytes after its end, so the server has never seen it.
+pub fn unique_jpeg(dir: &Path, name: &str) -> PathBuf {
+    let mut bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample.jpg")).unwrap();
+    let mut extra = [0u8; 16];
+    getrandom::fill(&mut extra).unwrap();
+    bytes.extend_from_slice(&extra);
+    let p = dir.join(name);
+    std::fs::write(&p, bytes).unwrap();
+    p
+}
+
+fn asset_for(path: &Path) -> Asset {
+    let size = std::fs::metadata(path).unwrap().len();
+    Asset {
+        origin: Origin::File(path.to_path_buf()),
+        filename: path.file_name().unwrap().to_string_lossy().into(),
+        relative: path.file_name().unwrap().to_string_lossy().into(),
+        kind: Kind::Photo,
+        size,
+        modified: Utc.with_ymd_and_hms(2020, 1, 2, 3, 4, 5).unwrap(),
+        taken: Some(Utc.with_ymd_and_hms(2019, 8, 3, 10, 20, 30).unwrap()),
+        location: None,
+        description: None,
+        favorite: true,
+        albums: vec![],
+        sidecar: None,
+        live_video: None,
+        is_live_video: false,
+        duration_ms: None,
+    }
+}
+
+fn sha1_hex(path: &Path) -> String {
+    use sha1::{Digest, Sha1};
+    let mut h = Sha1::new();
+    h.update(std::fs::read(path).unwrap());
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[test]
+fn signs_in_uploads_finds_duplicates_files_albums_and_downloads() {
+    let Some(t) = test_server() else {
+        eprintln!("no scripts/hosts.env: live test skipped");
+        return;
+    };
+    let mut s = Server::connect(&t.url, false).expect("server answers");
+    assert!(s.version.major >= 1);
+    assert_eq!(s.login(&t.email, "wrong-password").unwrap_err(), "Wrong email or password.");
+    s.login(&t.email, &t.password).expect("signs in");
+    assert_eq!(s.me().unwrap().1, t.email);
+    let types = s.media_types().unwrap();
+    assert_eq!(types.kind(".jpg"), Some(Kind::Photo));
+    assert_eq!(types.kind(".mov"), Some(Kind::Video));
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = unique_jpeg(dir.path(), "gs-live.jpg");
+    let sum = sha1_hex(&path);
+    let before = s.bulk_check(&[("one".into(), sum.clone())]).unwrap();
+    assert_eq!(before[0].existing, None, "new file is not on the server yet");
+
+    let a = asset_for(&path);
+    let up = s.upload(&a, &path, None, None).expect("uploads");
+    assert!(!up.duplicate);
+    let again = s.upload(&a, &path, None, None).unwrap();
+    assert!(again.duplicate, "same bytes twice is a duplicate");
+    assert_eq!(again.id, up.id);
+    let after = s.bulk_check(&[("one".into(), sum)]).unwrap();
+    assert_eq!(after[0].existing.as_deref(), Some(up.id.as_str()));
+
+    let album = s.create_album("Gallery Syncher live test").unwrap();
+    s.add_to_album(&album, std::slice::from_ref(&up.id)).unwrap();
+    let listed = s.assets(Some(&album)).unwrap();
+    let mine = listed.iter().find(|r| r.id == up.id).expect("listed in its album");
+    assert!(mine.favorite, "favourite flag kept");
+    assert_eq!(mine.filename, "gs-live.jpg");
+
+    let mut bytes = Vec::new();
+    s.download(&up.id, &mut bytes, None).unwrap();
+    assert_eq!(bytes, std::fs::read(&path).unwrap(), "original comes back byte for byte");
+}

@@ -1,0 +1,5 @@
+.investigation/
+target/
+.DS_Store
+scripts/hosts.env
+.build/
