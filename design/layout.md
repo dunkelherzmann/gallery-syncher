@@ -171,6 +171,7 @@ centred).
 | Source Choose… | Choose the folder (or archives) to read. You can also drop a folder on the window. | ⌘O |
 | Album picker | Which albums to copy: all of them, or the ones you tick. | — |
 | To picker | Where they go. For Immich, the server chosen at the top. | — |
+| Album pop-up (To = Google Photos) | Which Google Photos albums the files go into (albums this app makes). | — |
 | Destination Choose… | Choose the folder to save into. | ⇧⌘O |
 | Notice option (edited originals) | Also upload the original of each edited photo, beside the edited one. | — |
 | Summary figures | Each figure's meaning, e.g. "Files the destination already has; they are skipped." | — |
