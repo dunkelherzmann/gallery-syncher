@@ -242,7 +242,7 @@ fn icloud_for_windows_folder_to_immich_and_back() {
     std::env::set_var("USERPROFILE", d.path());
     let scratch = d.path().join("scratch");
     // Not set up yet: said plainly.
-    let err = route::destination(&Place::Photos(false), None, &scratch).err().unwrap();
+    let err = route::destination(&Place::Photos(false), None, None, &scratch).err().unwrap();
     assert!(err.contains("iCloud for Windows isn't set up"), "{err}");
     let Some(t) = live_immich::test_server() else {
         eprintln!("no scripts/hosts.env: live test skipped");
@@ -257,7 +257,7 @@ fn icloud_for_windows_folder_to_immich_and_back() {
 
     // iCloud → Immich.
     let source = route::source(&Place::Photos(false), Some(&server)).unwrap();
-    let dest = route::destination(&Place::Immich(vec![]), Some(&server), &scratch).unwrap();
+    let dest = route::destination(&Place::Immich(vec![]), Some(&server), None, &scratch).unwrap();
     let job = Job::new(transfer::plan(&*source).unwrap());
     transfer::check(&job, &*source, &*dest, &state).unwrap();
     transfer::run(job.clone(), source.clone(), dest.clone(), state.clone(), scratch.clone());
@@ -271,7 +271,7 @@ fn icloud_for_windows_folder_to_immich_and_back() {
     std::fs::remove_dir_all(&icloud).unwrap();
     std::fs::create_dir_all(&icloud).unwrap();
     let back = route::source(&Place::Immich(vec![album]), Some(&server)).unwrap();
-    let to_icloud = route::destination(&Place::Photos(false), Some(&server), &scratch).unwrap();
+    let to_icloud = route::destination(&Place::Photos(false), Some(&server), None, &scratch).unwrap();
     let down = Job::new(transfer::plan(&*back).unwrap());
     transfer::check(&down, &*back, &*to_icloud, &state).unwrap();
     transfer::run(down.clone(), back.clone(), to_icloud.clone(), state.clone(), scratch.clone());
