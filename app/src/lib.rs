@@ -1,6 +1,7 @@
 //! Gallery Syncher: the command line and the window over the shared core.
 
 pub mod cli;
+pub mod guide;
 #[cfg(target_os = "linux")]
 pub mod keep_on_top;
 pub mod mcp;
