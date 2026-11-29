@@ -211,7 +211,13 @@ mod system {
                 return Some(p);
             }
         }
-        cached(&std::env::var_os("HOME").map(PathBuf::from)?, path)
+        if let Some(p) = std::env::var_os("HOME").map(PathBuf::from).and_then(|home| cached(&home, path)) {
+            return Some(p);
+        }
+        if kind == Kind::Video {
+            return gst::frame(path);
+        }
+        None
     }
 
     pub fn bytes(bytes: &[u8]) -> Option<Picture> {
@@ -220,6 +226,173 @@ mod system {
 
     pub fn photos(_: &str) -> Option<Picture> {
         None
+    }
+
+    mod gst {
+        //! A video's frame from GStreamer, the system's own media library (in GNOME and in the Flatpak runtime,
+        //! with its codecs extension), loaded when first needed: without it, a video keeps its film mark.
+        use super::super::{fit, Picture};
+        use super::uri;
+        use libloading::{Library, Symbol};
+        use std::ffi::{c_char, c_int, c_void, CString};
+        use std::path::Path;
+        use std::sync::OnceLock;
+
+        type P = *mut c_void;
+        const SECOND: u64 = 1_000_000_000;
+        const STATE_NULL: c_int = 1;
+        const STATE_PAUSED: c_int = 3;
+        const STATE_CHANGE_FAILURE: c_int = 0;
+        const FORMAT_TIME: c_int = 3;
+        const SEEK_FLUSH_KEY_UNIT: c_int = 1 | 4;
+        const MAP_READ: c_int = 1;
+
+        #[repr(C)]
+        struct MapInfo {
+            memory: P,
+            flags: c_int,
+            data: *mut u8,
+            size: usize,
+            maxsize: usize,
+            user_data: [P; 4],
+            reserved: [P; 4],
+        }
+
+        struct Gst {
+            _core: Library,
+            _app: Library,
+            parse_launch: unsafe extern "C" fn(*const c_char, *mut P) -> P,
+            bin_get_by_name: unsafe extern "C" fn(P, *const c_char) -> P,
+            set_state: unsafe extern "C" fn(P, c_int) -> c_int,
+            get_state: unsafe extern "C" fn(P, *mut c_int, *mut c_int, u64) -> c_int,
+            seek_simple: unsafe extern "C" fn(P, c_int, c_int, i64) -> c_int,
+            object_unref: unsafe extern "C" fn(P),
+            pull_preroll: unsafe extern "C" fn(P, u64) -> P,
+            sample_get_buffer: unsafe extern "C" fn(P) -> P,
+            sample_get_caps: unsafe extern "C" fn(P) -> P,
+            caps_get_structure: unsafe extern "C" fn(P, u32) -> P,
+            structure_get_int: unsafe extern "C" fn(P, *const c_char, *mut c_int) -> c_int,
+            buffer_map: unsafe extern "C" fn(P, *mut MapInfo, c_int) -> c_int,
+            buffer_unmap: unsafe extern "C" fn(P, *mut MapInfo),
+            mini_object_unref: unsafe extern "C" fn(P),
+        }
+        // The functions are plain C entry points, safe to call from any thread.
+        unsafe impl Send for Gst {}
+        unsafe impl Sync for Gst {}
+
+        fn load() -> Option<Gst> {
+            unsafe {
+                let core = Library::new("libgstreamer-1.0.so.0").ok()?;
+                let app = Library::new("libgstapp-1.0.so.0").ok()?;
+                let init: Symbol<unsafe extern "C" fn(*mut c_int, *mut P) -> c_int> = core.get(b"gst_init_check\0").ok()?;
+                if init(std::ptr::null_mut(), std::ptr::null_mut()) == 0 {
+                    return None;
+                }
+                macro_rules! f {
+                    ($lib:expr, $name:literal) => {
+                        *$lib.get($name).ok()?
+                    };
+                }
+                Some(Gst {
+                    parse_launch: f!(core, b"gst_parse_launch\0"),
+                    bin_get_by_name: f!(core, b"gst_bin_get_by_name\0"),
+                    set_state: f!(core, b"gst_element_set_state\0"),
+                    get_state: f!(core, b"gst_element_get_state\0"),
+                    seek_simple: f!(core, b"gst_element_seek_simple\0"),
+                    object_unref: f!(core, b"gst_object_unref\0"),
+                    pull_preroll: f!(app, b"gst_app_sink_try_pull_preroll\0"),
+                    sample_get_buffer: f!(core, b"gst_sample_get_buffer\0"),
+                    sample_get_caps: f!(core, b"gst_sample_get_caps\0"),
+                    caps_get_structure: f!(core, b"gst_caps_get_structure\0"),
+                    structure_get_int: f!(core, b"gst_structure_get_int\0"),
+                    buffer_map: f!(core, b"gst_buffer_map\0"),
+                    buffer_unmap: f!(core, b"gst_buffer_unmap\0"),
+                    mini_object_unref: f!(core, b"gst_mini_object_unref\0"),
+                    _core: core,
+                    _app: app,
+                })
+            }
+        }
+
+        fn gst() -> Option<&'static Gst> {
+            static GST: OnceLock<Option<Gst>> = OnceLock::new();
+            GST.get_or_init(load).as_ref()
+        }
+
+        /// The frame half a second in (the very first is often black), or the first when the video is shorter,
+        /// turned upright, made small.
+        pub fn frame(path: &Path) -> Option<Picture> {
+            let g = gst()?;
+            let path = path.canonicalize().ok()?;
+            // `uri` escapes everything a pipeline description could misread (spaces, quotes, `!`).
+            let address = uri(&path).replace('!', "%21");
+            let line = CString::new(format!(
+                "uridecodebin uri={address} ! videoflip video-direction=auto ! videoconvert ! video/x-raw,format=RGBA ! appsink name=sink sync=false max-buffers=1"
+            ))
+            .ok()?;
+            unsafe {
+                let pipeline = (g.parse_launch)(line.as_ptr(), std::ptr::null_mut());
+                if pipeline.is_null() {
+                    return None;
+                }
+                let sink = (g.bin_get_by_name)(pipeline, c"sink".as_ptr());
+                let mut out = None;
+                if !sink.is_null() && (g.set_state)(pipeline, STATE_PAUSED) != STATE_CHANGE_FAILURE {
+                    let ready = (g.get_state)(pipeline, std::ptr::null_mut(), std::ptr::null_mut(), 5 * SECOND) != STATE_CHANGE_FAILURE;
+                    if ready {
+                        let mut sample = (g.pull_preroll)(sink, 5 * SECOND);
+                        // A frame further in, when there is one.
+                        if (g.seek_simple)(pipeline, FORMAT_TIME, SEEK_FLUSH_KEY_UNIT, (SECOND / 2) as i64) != 0
+                            && (g.get_state)(pipeline, std::ptr::null_mut(), std::ptr::null_mut(), 5 * SECOND) != STATE_CHANGE_FAILURE
+                        {
+                            let later = (g.pull_preroll)(sink, 5 * SECOND);
+                            if !later.is_null() {
+                                if !sample.is_null() {
+                                    (g.mini_object_unref)(sample);
+                                }
+                                sample = later;
+                            }
+                        }
+                        if !sample.is_null() {
+                            out = picture(g, sample);
+                            (g.mini_object_unref)(sample);
+                        }
+                    }
+                }
+                (g.set_state)(pipeline, STATE_NULL);
+                if !sink.is_null() {
+                    (g.object_unref)(sink);
+                }
+                (g.object_unref)(pipeline);
+                out
+            }
+        }
+
+        unsafe fn picture(g: &Gst, sample: P) -> Option<Picture> {
+            let caps = (g.sample_get_caps)(sample);
+            let buffer = (g.sample_get_buffer)(sample);
+            if caps.is_null() || buffer.is_null() {
+                return None;
+            }
+            let s = (g.caps_get_structure)(caps, 0);
+            let (mut w, mut h) = (0, 0);
+            if s.is_null() || (g.structure_get_int)(s, c"width".as_ptr(), &mut w) == 0 || (g.structure_get_int)(s, c"height".as_ptr(), &mut h) == 0 || w <= 0 || h <= 0 {
+                return None;
+            }
+            let mut map: MapInfo = std::mem::zeroed();
+            if (g.buffer_map)(buffer, &mut map, MAP_READ) == 0 {
+                return None;
+            }
+            let (w, h) = (w as u32, h as u32);
+            // RGBA rows are padded to 4 bytes, which RGBA always is: the rows are w * 4 long.
+            let need = (w * h * 4) as usize;
+            let frame = if map.size >= need { Some(std::slice::from_raw_parts(map.data, need).to_vec()) } else { None };
+            (g.buffer_unmap)(buffer, &mut map);
+            let full = image::RgbaImage::from_raw(w, h, frame?)?;
+            let (tw, th) = fit(w, h);
+            let small = if (tw, th) == (w, h) { full } else { image::imageops::thumbnail(&full, tw, th) };
+            Some(Picture { width: small.width(), height: small.height(), rgba: small.into_raw(), premultiplied: false })
+        }
     }
 
     /// The file's address as GLib writes it (`file:///home/a/My%20Photo.jpg`), which names its cached picture.
@@ -420,6 +593,16 @@ mod tests {
         assert_eq!(system::uri(Path::new("/home/a/My Photo#1.jpg")), "file:///home/a/My%20Photo%231.jpg");
         // Checked against GNOME's own cache on the Linux machine: "Stories • Instagram.mp4".
         assert_eq!(system::uri(Path::new("/d/Stories \u{2022} Instagram.mp4")), "file:///d/Stories%20%E2%80%A2%20Instagram.mp4");
+    }
+
+    /// GStreamer is part of GNOME (and of the Flatpak runtime): a video gives its frame even before Files has
+    /// made one.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_video_file_gives_a_frame() {
+        let p = picture(&asset(Origin::File(fixture("sample.mp4")), "sample.mp4", Kind::Video), None).expect("a frame");
+        assert!(p.width > 0 && p.height > 0 && p.width <= SIDE && p.height <= SIDE);
+        assert!(p.rgba.chunks_exact(4).any(|px| px[0] > 200 && px[1] < 60), "the colour bars, not a blank frame");
     }
 
     #[cfg(target_os = "linux")]
