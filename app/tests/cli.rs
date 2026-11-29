@@ -79,6 +79,16 @@ fn a_google_client_file_is_imported_into_the_vault_and_its_secret_never_printed(
     assert!(!String::from_utf8_lossy(&o.stdout).contains("sekrit"));
     let saved = gs_core::store::DataDir { root: d.path().into() }.open("admin-test").unwrap();
     assert_eq!(saved.google_client.unwrap().client_secret, "GOCSPX-sekrit", "kept in the vault");
+    // A different client forgets the old sign-in (its token only works with the client that made it).
+    let dd = gs_core::store::DataDir { root: d.path().into() };
+    let mut s = dd.open("admin-test").unwrap();
+    s.google = Some(gs_core::store::GoogleAccount { client_id: "123-abc.apps.googleusercontent.com".into(), refresh_token: "r".into(), ..Default::default() });
+    dd.save("admin-test", &s).unwrap();
+    std::fs::write(&f, r#"{"installed":{"client_id":"456-new.apps.googleusercontent.com","project_id":"other","client_secret":"GOCSPX-two"}}"#).unwrap();
+    assert!(gs(d.path(), &["google-client", f.to_str().unwrap()], &[]).status.success());
+    let s = dd.open("admin-test").unwrap();
+    assert!(s.google.is_none(), "the old client's sign-in is forgotten");
+    assert_eq!(s.google_client.unwrap().project_id, "other");
     std::fs::write(&f, r#"{"web":{"client_id":"x","client_secret":"y"}}"#).unwrap();
     let o = gs(d.path(), &["google-client", f.to_str().unwrap()], &[]);
     assert_eq!(o.status.code(), Some(1));
