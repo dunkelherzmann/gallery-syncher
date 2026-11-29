@@ -2710,7 +2710,11 @@ fn google_box(ui: &mut egui::Ui, icon: RowIcon, label: &str, hover: Option<&str>
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             ui.add_space(20.0 - ui.spacing().item_spacing.x);
+            // The lines keep a fixed gap from the buttons (measured last frame), wrapping where the font is wider.
+            let buttons_w: f32 = ui.ctx().data(|d| d.get_temp(key.with("buttons"))).unwrap_or(0.0);
+            let room = (ui.available_width() - buttons_w - 24.0).max(120.0);
             let block = ui.vertical(|ui| {
+                ui.set_max_width(room);
                 ui.spacing_mut().item_spacing.y = 2.0;
                 body(ui);
             });
@@ -2727,7 +2731,12 @@ fn google_box(ui: &mut egui::Ui, icon: RowIcon, label: &str, hover: Option<&str>
                 RowIcon::Spinner => state_icon(ui, c, &Status::Active("Hashing".into(), 0.0)),
                 RowIcon::Problem => state_icon(ui, c, &Status::Failed(String::new())),
             }
-            button_row(ui, buttons);
+            let row = ui.allocate_ui_with_layout(vec2(ui.available_width(), BUTTON.y), Layout::right_to_left(Align::Center), |ui| {
+                buttons(ui);
+                ui.min_rect()
+            });
+            let used = row.inner.width();
+            ui.ctx().data_mut(|d| d.insert_temp(key.with("buttons"), used));
         });
     });
     let rect = shown.response.rect;
