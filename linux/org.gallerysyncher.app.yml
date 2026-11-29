@@ -41,6 +41,8 @@ modules:
           - target
           - linux/.flatpak-builder
           - linux/build
+          - linux/repo
+          - scripts/hosts.env
           - dist
           - .build
           - .git

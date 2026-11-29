@@ -1,1 +1,10 @@
+# One line ending everywhere, whichever machine commits (Mac, Linux or Windows).
 * text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.png binary
+*.ico binary
+*.icns binary
+*.ttf binary
+*.jpg binary
+*.mp4 binary

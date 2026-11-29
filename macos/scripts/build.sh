@@ -2,7 +2,9 @@
 # Builds "Gallery Syncher.app" for this Mac into dist/: the program, its icon and its Info.plist, signed ad hoc.
 # Uses only cargo and what ships with macOS (sips, iconutil, codesign).
 #
-#   macos/scripts/build.sh [--install]
+#   macos/scripts/build.sh [--install | --zip]
+#
+# --zip also writes dist/Gallery-Syncher-<version>-macOS.zip, the release file.
 set -eu
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
@@ -32,6 +34,14 @@ rm -rf "$(dirname "$SET")"
 
 # Signed with no identity: enough for this Mac to run it; another Mac asks once (right-click, Open).
 codesign --force --sign - "$APP" >/dev/null 2>&1
+
+if [ "${1:-}" = "--zip" ]; then
+    ZIP="$ROOT/dist/Gallery-Syncher-$VERSION-macOS.zip"
+    rm -f "$ZIP"
+    ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+    echo "$ZIP"
+    exit 0
+fi
 
 # --install puts it in /Applications, unless the app is running there.
 if [ "${1:-}" = "--install" ]; then

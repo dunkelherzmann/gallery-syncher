@@ -3,6 +3,7 @@
 #   linux/scripts/build.sh            builds it into linux/build and checks it starts
 #   linux/scripts/build.sh --install  installs it for this user (flatpak run org.gallerysyncher.app), unless it is
 #                                     running
+#   linux/scripts/build.sh --bundle   also writes dist/Gallery-Syncher-<version>-Linux.flatpak, the release file
 # Needs Flathub's org.flatpak.Builder, the freedesktop 25.08 runtime and SDK and its Rust extension; what is
 # missing is installed for this user on the first run.
 set -eu
@@ -16,7 +17,16 @@ for ref in org.flatpak.Builder org.freedesktop.Platform//25.08 org.freedesktop.S
 done
 STATE="$ROOT/linux/.flatpak-builder"
 builder() { flatpak run org.flatpak.Builder --state-dir="$STATE" --disable-rofiles-fuse "$@"; }
-if [ "${1:-}" = "--install" ]; then
+if [ "${1:-}" = "--bundle" ]; then
+    VERSION="$(cat "$ROOT/version.txt")"
+    OUT="$ROOT/dist/Gallery-Syncher-$VERSION-Linux.flatpak"
+    mkdir -p "$ROOT/dist"
+    rm -rf "$ROOT/linux/repo"
+    builder --force-clean --repo="$ROOT/linux/repo" build "$ID.yml"
+    # The bundle names Flathub, so installing it also fetches the freedesktop runtime when it is missing.
+    flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo "$ROOT/linux/repo" "$OUT" "$ID"
+    printf 'Built %s\n' "$OUT"
+elif [ "${1:-}" = "--install" ]; then
     # Never over a running copy: the gate's pattern can't match this script's own command line.
     if pgrep -f '[b]wrap.*org.gallerysyncher.app' >/dev/null || pgrep -f '^/app/bin/[g]allery-syncher' >/dev/null; then
         echo "Gallery Syncher is running; quit it and run this again to install." >&2

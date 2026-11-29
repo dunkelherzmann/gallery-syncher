@@ -61,7 +61,7 @@ findings fnd_1–17).
 - Apple Export source (`core/src/apple_export.rs`): in the From list on Linux (in place of iCloud Photos) and on Windows.
 
 ## Windows (from branch `windows-port`, merged into `prototype`)
-- Built and tested on the Windows worker through Master Control, in `C:\Users\Usuario\Projects\gallery-syncher-windows`
+- Built and tested on the Windows worker through Master Control, in `%USERPROFILE%\Projects\gallery-syncher-windows`
   (a clone of a git bundle: the repo has no remote; untracked `scripts\hosts.env` copied there). There:
   `cargo test --workspace`, and `windows\scripts\build.ps1 [-Install]`: `dist\Gallery Syncher.exe` (the window, no
   console: `app/src/bin/gallery-syncher-window.rs`) and `gallery-syncher.exe` (commands), copied to the Desktop;

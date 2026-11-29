@@ -65,3 +65,4 @@
   - [x] Mac
   - [x] Linux
   - [x] Windows
+- [ ] 2026-11-29: Sanitize the repo with the Prime Directive and publish it as a public GitHub repo with the latest release files ("use prime directive to sanitize the gallery syncher repo and then push it to a public github repo with the latest releases/assets"): history scanned for secrets and private data, README with install steps, MIT licence, release files built on each system (Mac .app zip, Linux Flatpak, Windows installer, zip and install script).
