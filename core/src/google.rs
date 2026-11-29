@@ -4,7 +4,7 @@
 //! refresh token goes into the app's vault.
 
 use crate::asset::{Asset, Kind};
-use crate::store::GoogleAccount;
+use crate::store::{GoogleAccount, GoogleClient};
 use crate::transfer::{Destination, Item, Sent};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -16,6 +16,24 @@ use std::time::{Duration, Instant};
 
 /// Upload to Google Photos, see the albums the app made, read Drive's files (Takeout archives).
 pub const SCOPES: &str = "https://www.googleapis.com/auth/photoslibrary.appendonly https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata https://www.googleapis.com/auth/drive.readonly";
+
+/// Reads the client file Google Cloud gives for an OAuth client (`client_secret_….json`). Only a "Desktop app"
+/// client (`installed`) can sign in through the loopback address; other kinds are explained, not guessed at.
+pub fn read_client(text: &str) -> Result<GoogleClient, String> {
+    let v: Value = serde_json::from_str(text).map_err(|_| "This isn't a Google OAuth client file (it isn't JSON).".to_string())?;
+    if v.get("type").and_then(Value::as_str) == Some("service_account") {
+        return Err("This is a service account key, not an OAuth client. Create an OAuth client of type \"Desktop app\" and download its JSON.".into());
+    }
+    let Some(c) = v.get("installed") else {
+        return Err(if v.get("web").is_some() {
+            "This is a \"Web application\" client. Gallery Syncher needs one of type \"Desktop app\": create that kind and download its JSON.".into()
+        } else {
+            "This isn't a Google OAuth client file (it has no \"installed\" client).".into()
+        });
+    };
+    let field = |k: &str| c.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from).ok_or(format!("The client file has no {k}."));
+    Ok(GoogleClient { client_id: field("client_id")?, client_secret: field("client_secret")?, project_id: c.get("project_id").and_then(Value::as_str).unwrap_or_default().into() })
+}
 
 /// The addresses Google's services answer at; the tests point them at a stand-in.
 #[derive(Clone, Debug)]
@@ -436,6 +454,18 @@ pub fn fetch_drive_takeouts(google: &Google, into: &Path, progress: &Arc<AtomicU
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_desktop_client_file_is_read_and_other_kinds_are_explained() {
+        let desktop = r#"{"installed":{"client_id":"123-abc.apps.googleusercontent.com","project_id":"my-photos","auth_uri":"https://accounts.google.com/o/oauth2/auth","token_uri":"https://oauth2.googleapis.com/token","client_secret":"GOCSPX-test","redirect_uris":["http://localhost"]}}"#;
+        let c = read_client(desktop).unwrap();
+        assert_eq!(c, GoogleClient { client_id: "123-abc.apps.googleusercontent.com".into(), client_secret: "GOCSPX-test".into(), project_id: "my-photos".into() });
+        let web = desktop.replace("installed", "web");
+        assert!(read_client(&web).unwrap_err().contains("Desktop app"), "a Web client can't use the loopback sign-in");
+        assert!(read_client("not json").unwrap_err().contains("isn't a Google OAuth client file"));
+        assert!(read_client(r#"{"installed":{"client_id":"x"}}"#).unwrap_err().contains("client_secret"));
+        assert!(read_client(r#"{"type":"service_account"}"#).unwrap_err().contains("service account"));
+    }
 
     #[test]
     fn pkce_uses_real_sha256_and_url_safe_base64() {

@@ -46,6 +46,9 @@ Commands:
   albums                       The automatic albums the current server's photos suggest (trips and events).
                                albums create [--name <name>]... makes them (all when no name is given), marked
                                “Made by Gallery Syncher”; albums skip --name <name> stops suggesting one.
+  google-client [<file.json>]  Import your own Google Cloud OAuth client (type “Desktop app”; how to make one:
+                               docs/google-cloud-setup.md) into the saved sign-ins, or show the one imported.
+                               Its secret is never printed.
   mcp                          Serve the same to an AI app (Claude Code and others) over MCP on stdin/stdout;
                                mcp --http <port> serves it at http://127.0.0.1:<port>/mcp with a token
                                (GALLERY_SYNCHER_MCP_TOKEN, or a new one printed at the start).
@@ -182,6 +185,7 @@ fn dispatch(a: Args) -> Out {
         "use" => use_server(&data, &a),
         "status" => status(&data, &a),
         "albums" => auto_albums(&data, &a),
+        "google-client" => google_client(&data, &a),
         "mcp" if a.http.is_some() => {
             // The token comes from GALLERY_SYNCHER_MCP_TOKEN, or a new one is made and printed once.
             let token = std::env::var("GALLERY_SYNCHER_MCP_TOKEN").unwrap_or_else(|_| {
@@ -287,6 +291,36 @@ fn servers(data: &DataDir, _a: &Args) -> Out {
     Ok((json!({ "servers": list }), text, 0))
 }
 
+/// `google-client <file>` imports the user's OAuth client into the vault; with no file, shows the one imported.
+fn google_client(data: &DataDir, a: &Args) -> Out {
+    let shown = |c: &gs_core::store::GoogleClient| json!({ "client_id": c.client_id, "project_id": c.project_id });
+    match a.positional.as_slice() {
+        [] => {
+            if !data.has_vault() {
+                return Ok((json!({ "client": null }), "No Google client imported. See docs/google-cloud-setup.md, then run gallery-syncher google-client <file.json>.".into(), 0));
+            }
+            let (_, secrets) = unlock(data)?;
+            Ok(match &secrets.google_client {
+                Some(c) => (json!({ "client": shown(c) }), format!("Google client for project {}: {}", c.project_id, c.client_id), 0),
+                None => (json!({ "client": null }), "No Google client imported. See docs/google-cloud-setup.md, then run gallery-syncher google-client <file.json>.".into(), 0),
+            })
+        }
+        [file] => {
+            let text = std::fs::read_to_string(file).map_err(|e| Fail(format!("Can't read {file} ({e}).", ), 1))?;
+            let client = gs_core::google::read_client(&text).map_err(|e| Fail(format!("{e} Nothing was saved."), 1))?;
+            let (pw, mut secrets) = unlock(data)?;
+            // A different client can't refresh the old account's token: sign in again with the new one.
+            if secrets.google.as_ref().is_some_and(|g| g.client_id != client.client_id) {
+                secrets.google = None;
+            }
+            secrets.google_client = Some(client.clone());
+            data.save(&pw, &secrets)?;
+            let text = format!("Imported the Google client for project {} ({}). You can delete {file} now: the saved sign-ins keep it.", client.project_id, client.client_id);
+            Ok((json!({ "client": shown(&client) }), text, 0))
+        }
+        _ => Err(usage("google-client takes one file: gallery-syncher google-client <file.json>.")),
+    }
+}
 
 fn login(data: &DataDir, a: &Args) -> Out {
     let [url] = a.positional.as_slice() else { return Err(usage("login needs the server's address: gallery-syncher login <url> --email <email>.")) };

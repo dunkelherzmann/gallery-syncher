@@ -41,8 +41,9 @@ findings fnd_1–17).
 - Google Cloud (set up 2026-11-29, in his Edge via Claude in Chrome: the built-in browser can't use his passkey):
   project `gallery-syncher`, Photos Library and Drive APIs on, consent screen External in Testing (refresh tokens end
   after 7 days; "In production" unverified is his call), scopes = `google.rs` SCOPES, his Gmail the only test user,
-  Desktop client "Gallery Syncher". Its JSON is `~/Downloads/Oauth - Gallery Syncher.json`: never in the repo; the
-  app's Google Account sheet will take it into the vault.
+  Desktop client "Gallery Syncher". Its JSON is `~/Downloads/Oauth - Gallery Syncher.json`: never in the repo;
+  `gallery-syncher google-client <file>` puts it in the vault (steps for anyone: `docs/google-cloud-setup.md`,
+  helper `scripts/google-cloud-setup.sh`/`.ps1`; Google has no API for the consent screen or Desktop clients).
 - Next: PhotoKit (iCloud) both ways, Takeout from Drive, Google Photos upload, the other pairs, `.app` install.
 
 ## Linux (from branch `linux-port`, merged into `prototype`)

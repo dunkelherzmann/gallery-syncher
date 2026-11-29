@@ -62,6 +62,30 @@ fn servers_start_empty_and_a_wrong_password_is_refused() {
 }
 
 #[test]
+fn a_google_client_file_is_imported_into_the_vault_and_its_secret_never_printed() {
+    let d = tempfile::tempdir().unwrap();
+    let o = gs(d.path(), &["google-client", "--json"], &[]);
+    assert!(o.status.success());
+    assert_eq!(json(&o)["client"], Value::Null, "none before an import");
+    let f = d.path().join("client.json");
+    std::fs::write(&f, r#"{"installed":{"client_id":"123-abc.apps.googleusercontent.com","project_id":"my-photos","client_secret":"GOCSPX-sekrit","redirect_uris":["http://localhost"]}}"#).unwrap();
+    let o = gs(d.path(), &["google-client", f.to_str().unwrap()], &[]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(out.contains("my-photos") && !out.contains("sekrit"), "{out}");
+    let o = gs(d.path(), &["google-client", "--json"], &[]);
+    assert_eq!(json(&o)["client"]["client_id"], "123-abc.apps.googleusercontent.com");
+    assert_eq!(json(&o)["client"]["project_id"], "my-photos");
+    assert!(!String::from_utf8_lossy(&o.stdout).contains("sekrit"));
+    let saved = gs_core::store::DataDir { root: d.path().into() }.open("admin-test").unwrap();
+    assert_eq!(saved.google_client.unwrap().client_secret, "GOCSPX-sekrit", "kept in the vault");
+    std::fs::write(&f, r#"{"web":{"client_id":"x","client_secret":"y"}}"#).unwrap();
+    let o = gs(d.path(), &["google-client", f.to_str().unwrap()], &[]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("Desktop app"));
+}
+
+#[test]
 fn folder_to_folder_scans_then_transfers_once() {
     let d = tempfile::tempdir().unwrap();
     let src = d.path().join("src");

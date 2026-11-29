@@ -29,6 +29,16 @@ pub struct GoogleAccount {
     pub email: String,
 }
 
+/// The user's own Google Cloud OAuth client (a "Desktop app" client), imported from the JSON file Google gives
+/// (docs/google-cloud-setup.md). Kept apart from the account so it can be imported before signing in.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct GoogleClient {
+    pub client_id: String,
+    pub client_secret: String,
+    #[serde(default)]
+    pub project_id: String,
+}
+
 /// What the vault holds.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Secrets {
@@ -37,6 +47,8 @@ pub struct Secrets {
     pub current: Option<String>,
     #[serde(default)]
     pub google: Option<GoogleAccount>,
+    #[serde(default)]
+    pub google_client: Option<GoogleClient>,
 }
 
 impl Secrets {
