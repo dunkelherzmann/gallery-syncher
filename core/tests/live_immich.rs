@@ -126,3 +126,30 @@ fn a_video_with_its_length_uploads() {
     let up = s.upload(&a, &p, None, None).expect("the server takes the video");
     assert!(!up.duplicate);
 }
+
+#[test]
+fn an_uploaded_photo_gets_its_preview_from_the_servers_thumbnail() {
+    let Some(t) = test_server() else {
+        eprintln!("no scripts/hosts.env: live test skipped");
+        return;
+    };
+    let mut s = Server::connect(&t.url, false).expect("server answers");
+    s.login(&t.email, &t.password).expect("signs in");
+    let dir = tempfile::tempdir().unwrap();
+    let path = unique_jpeg(dir.path(), "gs-live-preview.jpg");
+    let asset = asset_for(&path);
+    let dest = gs_core::immich_route::ImmichDestination { server: s.clone(), scratch: dir.path().join("sidecars") };
+    use gs_core::transfer::Destination;
+    let id = dest.put(&asset, &path, None, &std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0))).unwrap().id;
+    let on_server = Asset { origin: Origin::Immich(id), ..asset };
+    // The server makes its thumbnail in the background, a moment after the upload.
+    let start = std::time::Instant::now();
+    let picture = loop {
+        if let Some(p) = gs_core::thumb::picture(&on_server, Some(&s)) {
+            break p;
+        }
+        assert!(start.elapsed() < std::time::Duration::from_secs(90), "no thumbnail from the server");
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    };
+    assert!(picture.width > 0 && picture.width <= gs_core::thumb::SIDE && picture.height <= gs_core::thumb::SIDE);
+}
