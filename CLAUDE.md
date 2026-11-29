@@ -92,3 +92,7 @@ findings fnd_1–17).
   `h.input_mut().dropped_files` (`drop_all` in window.rs). A Master Control `drag` from Files tests a real drop
   on the Linux machine (select several with ctrl-clicks first).
 - Inter off the Mac must be the variable font: a static Regular file silently draws every "semibold" as regular.
+- Hover previews (`core/src/thumb.rs`, `app/src/thumbs.rs`): Windows' shell rejects `/` in a path
+  (`SHCreateItemFromParsingName`; test paths built with `join("a/b")` have one), so `thumb.rs` swaps them; Linux
+  loads GStreamer at run time with `libloading` (no headers on the worker, none in a portable binary). Window tests
+  that hover a row go through `hover_row`, which waits for the preview's thread, or the picture changes run to run.
