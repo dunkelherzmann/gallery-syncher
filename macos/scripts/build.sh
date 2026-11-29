@@ -38,7 +38,7 @@ codesign --force --sign - "$APP" >/dev/null 2>&1
 if [ "${1:-}" = "--zip" ]; then
     ZIP="$ROOT/dist/Gallery-Syncher-$VERSION-macOS.zip"
     rm -f "$ZIP"
-    ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+    ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ZIP"
     echo "$ZIP"
     exit 0
 fi
