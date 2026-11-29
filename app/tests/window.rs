@@ -1245,7 +1245,7 @@ fn files_and_folders_dropped_on_the_list_become_the_source_and_transfer() {
         drop_all(&mut h, std::slice::from_ref(&one));
         assert_eq!(st(&h).settings.from_items, vec![one.clone()]);
         wait(&mut h, "the scan of one file", |s| s.phase == Phase::Ready);
-        h.get_by_label_contains("Loose/IMG_5002.JPG");
+        shows(&h, &gallery_syncher::ui::tilde(&one));
         shows(&h, "Already there: 1");
         // One folder dropped alone is the folder to read, as before, in place of what was dropped.
         drop_all(&mut h, std::slice::from_ref(&trip));
