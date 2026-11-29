@@ -290,7 +290,7 @@ fn google_photos_is_in_the_to_list_and_says_when_google_isnt_signed_in() {
         h.run_ok();
         shows(&h, "Google Photos");
         away(&mut h);
-        picture(&mut h, &format!("to-list-{mode}"));
+        picture(&mut h, &format!("to-list-google-{mode}"));
         results.extend_harness(&mut h);
     }
     results.unwrap();
