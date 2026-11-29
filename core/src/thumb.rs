@@ -269,7 +269,13 @@ mod system {
     use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
     use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_RESIZETOFIT, SIIGBF_THUMBNAILONLY};
 
-    pub fn file(path: &Path, _kind: Kind) -> Option<Picture> {
+    pub fn file(path: &Path, kind: Kind) -> Option<Picture> {
+        shell(path).or_else(|| if kind == Kind::Photo { std::fs::read(path).ok().and_then(|b| decode(&b)) } else { None })
+    }
+
+    pub(super) fn shell(path: &Path) -> Option<Picture> {
+        // The shell takes only backslashes.
+        let path = std::path::PathBuf::from(path.to_string_lossy().replace('/', "\\"));
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
         unsafe {
             // Once per thread; a second call answers "already" and is harmless.
@@ -396,6 +402,16 @@ mod tests {
     fn a_video_file_gives_a_frame() {
         let p = picture(&asset(Origin::File(fixture("sample.mp4")), "sample.mp4", Kind::Video), None).expect("a frame");
         assert!(p.width > 0 && p.height > 0 && p.width <= SIDE && p.height <= SIDE);
+    }
+
+    /// Windows draws both itself (the shell's thumbnails), the video with Media Foundation.
+    #[cfg(windows)]
+    #[test]
+    fn the_shell_gives_a_photo_and_a_video_frame() {
+        let p = system::shell(&fixture("sample.jpg")).expect("the shell's picture");
+        assert!(p.width > 0 && p.width <= SIDE && p.height <= SIDE);
+        let v = system::shell(&fixture("sample.mp4")).expect("the shell's frame");
+        assert!(v.width > 0 && v.width <= SIDE && v.height <= SIDE);
     }
 
     #[cfg(target_os = "linux")]
