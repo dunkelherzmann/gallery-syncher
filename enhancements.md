@@ -45,3 +45,7 @@
   - [ ] Mac
   - [ ] Linux
   - [ ] Windows
+- [ ] 2026-11-29: Drag and drop files and/or folders on the main window's list box to upload them ("Add the ability to drag and drop files and or folders inside this box to upload"): one or several files, folders, or a mix become the source for whatever To is chosen, whatever the box's message says.
+  - [ ] Mac
+  - [ ] Linux
+  - [ ] Windows
