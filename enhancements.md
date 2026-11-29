@@ -1,9 +1,9 @@
 # Enhancements
 
-- [ ] 2026-11-28 (Mac, Linux, Windows): A Rust egui app that uploads photos, videos and their metadata to an Immich server the same way the Immich Android and iOS apps do, signing in with the server's URL, email and password like the mobile app. Work locally until there is a working prototype.
-  - [ ] Mac
+- [x] 2026-11-28 (Mac, Linux, Windows): A Rust egui app that uploads photos, videos and their metadata to an Immich server the same way the Immich Android and iOS apps do, signing in with the server's URL, email and password like the mobile app. Work locally until there is a working prototype. Working on all three and published 2026-11-29 (0.1.157, #1).
+  - [x] Mac
   - [x] Linux
-  - [ ] Windows
+  - [x] Windows
 - [x] 2026-11-28 (Mac, Linux, Windows): Upload every asset inside a chosen folder (and its subfolders) to the Immich server.
   - [x] Mac
   - [x] Linux
@@ -41,10 +41,10 @@
   - [x] Mac
   - [x] Linux
   - [x] Windows
-- [ ] 2026-11-29: Google Photos in the window's To list ("I don't see a way to send pictures to Google in the target options"). Built and installed as 0.1.81–0.1.83: Google Photos in the To list with its album pop-up and favourites notice, the routes, and the commands google-login, google-logout, immich-to-google, photos-to-google and transfer --to google. The Google Account sheet (approved mockups) is built on the Mac: ☰ → Google Account… and the notice line's Sign In… import the client, sign in in the browser (Copy Link, Cancel), sign out with the token revoked at Google, show the Testing end date and an ended sign-in; Setup Guide opens the guide in the browser. Tick once installed and the Linux and Windows pictures are drawn.
-  - [ ] Mac
-  - [ ] Linux
-  - [ ] Windows
+- [x] 2026-11-29: Google Photos in the window's To list ("I don't see a way to send pictures to Google in the target options"). Built and installed as 0.1.81–0.1.83: Google Photos in the To list with its album pop-up and favourites notice, the routes, and the commands google-login, google-logout, immich-to-google, photos-to-google and transfer --to google. The Google Account sheet (approved mockups) is built on the Mac: ☰ → Google Account… and the notice line's Sign In… import the client, sign in in the browser (Copy Link, Cancel), sign out with the token revoked at Google, show the Testing end date and an ended sign-in; Setup Guide opens the guide in the browser. Tick once installed and the Linux and Windows pictures are drawn. Done: the to-google and google-account pictures are drawn on all three, and 0.1.157 is installed on all three (#2).
+  - [x] Mac
+  - [x] Linux
+  - [x] Windows
 - [x] 2026-11-29: Drag and drop files and/or folders on the main window's list box to upload them ("Add the ability to drag and drop files and or folders inside this box to upload"): one or several files, folders, or a mix become the source for whatever To is chosen, whatever the box's message says. Built and installed as 0.1.104: the box reads "Choose a source, or drop files or folders here"; several items show as "N items" in the From slot; on Google Takeout or Apple Export, dropped archives and unpacked folders are that export. On Linux the window runs through XWayland (0.1.109) so drops reach it.
   - [x] Mac
   - [x] Linux
