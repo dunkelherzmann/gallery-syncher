@@ -50,6 +50,8 @@ findings fnd_1–17).
   that copies is checked with `h.step()`, as `run_ok` keeps only the last frame's output.
 - A live test against Herbert's own accounts goes through the window, not the CLI: the CLI asks for the vault's
   Administrator Password (his to type), and without a terminal it fails with "Device not configured".
+  To check his Drive, use Claude in Chrome (his Edge): a `navigate` with no tabId makes a tab group and returns its
+  tabId; use that id for the next calls, never 0 or a guess.
 - Next: PhotoKit (iCloud) both ways, Takeout from Drive, Google Photos upload, the other pairs, `.app` install.
 
 ## Linux (from branch `linux-port`, merged into `prototype`)
