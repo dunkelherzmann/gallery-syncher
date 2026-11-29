@@ -37,7 +37,12 @@ findings fnd_1–17).
   `local_ai.rs` (OpenAI-compatible local model names albums), `app/src/mcp.rs` (MCP server; checked with Claude
   Code). The window snapshots never touch Photos: a test that could rescan sets `state = None`.
 - Herbert chose PhotoKit testing: read-only on his library, writes only in a second macOS user ("Gallery Test").
-  The small sheet mockups are approved (design/reviews.md). Waiting on him: the Google Cloud project.
+  The small sheet mockups are approved (design/reviews.md).
+- Google Cloud (set up 2026-11-29, in his Edge via Claude in Chrome: the built-in browser can't use his passkey):
+  project `gallery-syncher`, Photos Library and Drive APIs on, consent screen External in Testing (refresh tokens end
+  after 7 days; "In production" unverified is his call), scopes = `google.rs` SCOPES, his Gmail the only test user,
+  Desktop client "Gallery Syncher". Its JSON is `~/Downloads/Oauth - Gallery Syncher.json`: never in the repo; the
+  app's Google Account sheet will take it into the vault.
 - Next: PhotoKit (iCloud) both ways, Takeout from Drive, Google Photos upload, the other pairs, `.app` install.
 
 ## Linux (from branch `linux-port`, merged into `prototype`)
