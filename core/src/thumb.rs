@@ -211,7 +211,7 @@ mod system {
                 return Some(p);
             }
         }
-        cached(path)
+        cached(&std::env::var_os("HOME").map(PathBuf::from)?, path)
     }
 
     pub fn bytes(bytes: &[u8]) -> Option<Picture> {
@@ -235,11 +235,11 @@ mod system {
         out
     }
 
-    fn cached(path: &Path) -> Option<Picture> {
+    /// The picture GNOME made of `path`, in `home`'s thumbnail cache, if it is newer than the file.
+    pub(super) fn cached(home: &Path, path: &Path) -> Option<Picture> {
         let path = path.canonicalize().ok()?;
         let changed = std::fs::metadata(&path).ok()?.modified().ok()?;
         let name = format!("{:x}.png", Md5::digest(uri(&path).as_bytes()));
-        let home = std::env::var_os("HOME").map(PathBuf::from)?;
         for size in ["x-large", "large", "normal"] {
             let p = home.join(".cache/thumbnails").join(size).join(&name);
             let Ok(meta) = std::fs::metadata(&p) else { continue };
@@ -402,5 +402,24 @@ mod tests {
     #[test]
     fn the_cache_name_follows_glib() {
         assert_eq!(system::uri(Path::new("/home/a/My Photo#1.jpg")), "file:///home/a/My%20Photo%231.jpg");
+        // Checked against GNOME's own cache on the Linux machine: "Stories • Instagram.mp4".
+        assert_eq!(system::uri(Path::new("/d/Stories \u{2022} Instagram.mp4")), "file:///d/Stories%20%E2%80%A2%20Instagram.mp4");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_video_gets_the_picture_gnome_made_and_none_without_one() {
+        use md5::{Digest, Md5};
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let video = dir.path().join("My Clip.mp4");
+        std::fs::write(&video, b"a video").unwrap();
+        assert_eq!(system::cached(&home, &video), None);
+        let name = format!("{:x}.png", Md5::digest(system::uri(&video.canonicalize().unwrap()).as_bytes()));
+        let large = home.join(".cache/thumbnails/large");
+        std::fs::create_dir_all(&large).unwrap();
+        image::RgbImage::from_pixel(256, 144, image::Rgb([200, 30, 30])).save(large.join(name)).unwrap();
+        let p = system::cached(&home, &video).expect("GNOME's picture");
+        assert_eq!((p.width, p.height), (256, 144));
     }
 }
