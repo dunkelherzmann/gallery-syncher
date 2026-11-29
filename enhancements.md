@@ -41,3 +41,7 @@
   - [x] Mac
   - [x] Linux
   - [x] Windows
+- [ ] 2026-11-29: Google Photos in the window's To list ("I don't see a way to send pictures to Google in the target options"). Built and installed as 0.1.81–0.1.83: Google Photos in the To list with its album pop-up and favourites notice, the routes, and the commands google-login, google-logout, immich-to-google, photos-to-google and transfer --to google. Sign-in is on the command line until the Google Account sheet (mockups passed by the Designer, awaiting Herbert's approval) is built; then tick.
+  - [ ] Mac
+  - [ ] Linux
+  - [ ] Windows
