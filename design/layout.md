@@ -58,12 +58,14 @@ beside each PNG). Markers on the pictures match the rows of `references.md`.
    the short reason when failed). Grey row = the row under the pointer; its hover text gives the path, the date
    taken and the full server message. Empty: "Choose a source, or drop files or folders here" with Choose….
 8. **Footer:** overall bar, "N of M" (or "Paused · N of M", "Ready · M to transfer", "Nothing to transfer yet",
-   "Reading archive 2 of 3" while a source is read), speed and time left · Cancel · Pause (Resume when paused) ·
-   Start (the default button when ready, dimmed while running or with nothing to transfer).
+   "Reading archive 2 of 3" while a source is read), speed and time left · Start (the default button when ready, dimmed while running or with nothing to transfer) ·
+   Pause (Resume when paused) · Clear (empties the list and forgets the source, back to the drop box; the
+   destination stays; dimmed while running or with nothing to clear) · Cancel, in that order from the left
+   (Herbert's order, 2026-11-29).
 
 ## ☰ menu
 
-Servers… · Google Account… · Settings… (⌘,) · — · Transfer ▸ (Start ↩, Pause/Resume ⌥⌘P, Cancel esc, — ,
+Servers… · Google Account… · Settings… (⌘,) · — · Transfer ▸ (Start ↩, Pause/Resume ⌥⌘P, Cancel esc, Clear ⌘K, — ,
 Retry Failed ⌘R) · Edit ▸ (Find ⌘F, Select All ⌘A, Deselect All ⇧⌘A) · View ▸ (Keep on Top ⌥⌘T) · — ·
 Back Up App Data… · Restore App Data… · — · Gallery Syncher Help (⌘?) · About Gallery Syncher · — ·
 Quit Gallery Syncher (⌘Q; Linux "Quit" Ctrl+Q, Windows "Exit" with no key of ours: Alt+F4 is the system's)
@@ -186,6 +188,7 @@ centred).
 | Cancel (footer) | Stop after the files in progress; nothing half-made is left on the server. | esc |
 | Pause / Resume | Let the files in progress finish, then wait. / Carry on. | ⌥⌘P |
 | Start | Transfer the ticked files. | ↩ |
+| Clear | Empty the list and forget the source, to start again. No files are touched. | ⌘K |
 | Sign In: Trust certificate | Accept this server's own certificate. Its fingerprint is shown here. | — |
 | Sign In: Cancel / Sign In | Close without saving. / Check the password and save this server. | esc / ↩ |
 | Unlock: Administrator Password | The password you chose to lock the saved servers. | — |

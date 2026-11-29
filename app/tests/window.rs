@@ -1331,3 +1331,39 @@ fn resting_on_a_row_shows_a_preview_of_the_photo_or_video() {
     }
     results.unwrap();
 }
+
+#[test]
+fn clear_empties_the_list_and_the_buttons_read_start_pause_clear_cancel() {
+    let mut results = egui_kittest::SnapshotResults::default();
+    for (theme, mode) in THEMES {
+        let d = folder(&format!("clear-{mode}"));
+        let a = jpeg(&d.join("Pick"), "IMG_6001.JPG");
+        let b = jpeg(&d.join("Pick"), "IMG_6002.JPG");
+        let o2 = d.join("Copy");
+        let mut h = window(theme, d.join("data"), move |s| {
+            s.settings.to = DestKind::Folder;
+            s.settings.to_folder = Some(o2.clone());
+        });
+        h.run_ok();
+        // Before there is a list, Clear has nothing to do.
+        assert!(h.get_by_label("Clear").accesskit_node().is_disabled(), "nothing to clear yet");
+        drop_all(&mut h, &[a, b]);
+        wait(&mut h, "the scan", |s| s.phase == Phase::Ready);
+        shows(&h, "To transfer: 2");
+        // Left to right: Start, Pause, Clear, Cancel.
+        let x = |h: &H<'_>, l: &str| h.get_by_label(l).rect().center().x;
+        assert!(x(&h, "Start") < x(&h, "Pause") && x(&h, "Pause") < x(&h, "Clear") && x(&h, "Clear") < x(&h, "Cancel"), "Start · Pause · Clear · Cancel");
+        hover(&mut h, "Clear");
+        picture(&mut h, &format!("clear-hover-{mode}"));
+        h.get_by_label("Clear").click();
+        h.run_ok();
+        shows(&h, "Choose a source, or drop files or folders here");
+        shows(&h, "All 0");
+        assert!(st(&h).work.is_none() && st(&h).settings.from_items.is_empty() && st(&h).settings.from_folder.is_none());
+        assert!(st(&h).settings.to_folder.is_some(), "the destination stays");
+        away(&mut h);
+        picture(&mut h, &format!("cleared-{mode}"));
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
+}

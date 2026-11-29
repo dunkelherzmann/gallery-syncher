@@ -27,6 +27,9 @@ const CANCEL: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Esc
 const RETRY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::R);
 const FIND: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::F);
 const SELECT_ALL: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::A);
+const CLEAR: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::K);
+/// Clear's hover text, on the button and in the menu.
+const CLEAR_HOVER: &str = "Empty the list and forget the source, to start again. No files are touched.";
 const DESELECT_ALL: KeyboardShortcut = KeyboardShortcut::new(Modifiers { shift: true, ..Modifiers::COMMAND }, Key::A);
 #[cfg(not(target_os = "linux"))]
 const KEEP_ON_TOP: KeyboardShortcut = KeyboardShortcut::new(Modifiers { alt: true, ..Modifiers::COMMAND }, Key::T);
@@ -287,6 +290,7 @@ pub enum Command {
     Start,
     PauseResume,
     Cancel,
+    Clear,
     RetryFailed,
     SelectAll,
     DeselectAll,
@@ -485,7 +489,7 @@ impl AppState {
         if self.dialog == Dialog::None {
             let typing = ctx.egui_wants_keyboard_input();
             ctx.input_mut(|input| {
-                let mut keys = vec![(PAUSE, Command::PauseResume), (RETRY, Command::RetryFailed), (FIND, Command::Find), (KEEP_ON_TOP, Command::KeepOnTop), (SETTINGS, Command::Settings), (HELP, Command::Help), (OPEN, Command::ChooseSource), (OPEN_DEST, Command::ChooseDestination), (DESELECT_ALL, Command::DeselectAll)];
+                let mut keys = vec![(PAUSE, Command::PauseResume), (RETRY, Command::RetryFailed), (FIND, Command::Find), (KEEP_ON_TOP, Command::KeepOnTop), (SETTINGS, Command::Settings), (HELP, Command::Help), (OPEN, Command::ChooseSource), (OPEN_DEST, Command::ChooseDestination), (DESELECT_ALL, Command::DeselectAll), (CLEAR, Command::Clear)];
                 if !typing {
                     keys.extend([(START, Command::Start), (CANCEL, Command::Cancel), (SELECT_ALL, Command::SelectAll)]);
                 }
@@ -786,6 +790,22 @@ impl AppState {
                 if let (true, Some(w)) = (self.running(), &self.work) {
                     w.job.cancelled.store(true, Ordering::Relaxed);
                     w.job.paused.store(false, Ordering::Relaxed);
+                }
+            }
+            Command::Clear => {
+                if self.can_clear() {
+                    // Back to the first look: no source, an empty list; the destination stays.
+                    self.settings.from = SourceKind::Folder;
+                    self.settings.from_folder = None;
+                    self.settings.from_items.clear();
+                    self.settings.takeout.clear();
+                    self.settings.apple_export.clear();
+                    self.save_settings();
+                    self.work = None;
+                    self.scan_rx = None;
+                    self.phase = Phase::Idle(None);
+                    self.find.clear();
+                    self.filter = Filter::All;
                 }
             }
             Command::RetryFailed => {
@@ -1331,6 +1351,7 @@ impl AppState {
                 let (word, hover) = if paused { ("Resume", "Carry on.") } else { ("Pause", "Let the files in progress finish, then wait.") };
                 item(ui, command, Command::PauseResume, running, word, &key(ui, &PAUSE), hover);
                 item(ui, command, Command::Cancel, running, "Cancel", &key(ui, &CANCEL), "Stop after the files in progress; nothing half-made is left on the server.");
+                item(ui, command, Command::Clear, self.can_clear(), "Clear", &key(ui, &CLEAR), CLEAR_HOVER);
                 ui.separator();
                 item(ui, command, Command::RetryFailed, failed && !running, "Retry Failed", &key(ui, &RETRY), "Put every failed file back in the queue.");
             });
@@ -1821,6 +1842,12 @@ impl AppState {
         source.progress()
     }
 
+    /// Clear has something to do: a list, or a source chosen, and no transfer running.
+    fn can_clear(&self) -> bool {
+        let s = &self.settings;
+        !self.running() && (self.work.is_some() || s.from_folder.is_some() || !s.from_items.is_empty() || !s.takeout.is_empty() || !s.apple_export.is_empty())
+    }
+
     fn can_start(&self) -> bool {
         matches!(self.phase, Phase::Ready | Phase::Finished(_)) && self.summary_now().is_some_and(|s| s.to_transfer > 0)
     }
@@ -1900,6 +1927,20 @@ impl AppState {
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let key = keys;
+                // Right to left, so they read Start · Pause · Clear · Cancel.
+                let running = self.running();
+                let hover = "Stop after the files in progress; nothing half-made is left on the server.";
+                if ui.add_enabled(running, Button::new("Cancel").min_size(vec2(84.0, 28.0))).on_hover_text(format!("{hover} ({})", key(ui, &CANCEL))).on_disabled_hover_text(hover).clicked() {
+                    *command = Some(Command::Cancel);
+                }
+                let can_clear = self.can_clear() && self.dialog == Dialog::None;
+                if ui.add_enabled(can_clear, Button::new("Clear").min_size(vec2(84.0, 28.0))).on_hover_text(format!("{CLEAR_HOVER} ({})", key(ui, &CLEAR))).on_disabled_hover_text(CLEAR_HOVER).clicked() {
+                    *command = Some(Command::Clear);
+                }
+                let (word, hover) = if paused { ("Resume", "Carry on.") } else { ("Pause", "Let the files in progress finish, then wait.") };
+                if ui.add_enabled(running, Button::new(word).min_size(vec2(84.0, 28.0))).on_hover_text(format!("{hover} ({})", key(ui, &PAUSE))).on_disabled_hover_text(hover).clicked() {
+                    *command = Some(Command::PauseResume);
+                }
                 let can_start = self.can_start() && self.dialog == Dialog::None;
                 let start = if can_start {
                     Button::new(RichText::new("Start").color(palette.content).font(theme::bold(13.5))).fill(ui.visuals().strong_text_color())
@@ -1908,15 +1949,6 @@ impl AppState {
                 };
                 if ui.add_enabled(can_start, start.min_size(vec2(84.0, 28.0))).on_hover_text(format!("Transfer the ticked files. ({})", key(ui, &START))).on_disabled_hover_text("Transfer the ticked files.").clicked() {
                     *command = Some(Command::Start);
-                }
-                let running = self.running();
-                let (word, hover) = if paused { ("Resume", "Carry on.") } else { ("Pause", "Let the files in progress finish, then wait.") };
-                if ui.add_enabled(running, Button::new(word).min_size(vec2(84.0, 28.0))).on_hover_text(format!("{hover} ({})", key(ui, &PAUSE))).on_disabled_hover_text(hover).clicked() {
-                    *command = Some(Command::PauseResume);
-                }
-                let hover = "Stop after the files in progress; nothing half-made is left on the server.";
-                if ui.add_enabled(running, Button::new("Cancel").min_size(vec2(84.0, 28.0))).on_hover_text(format!("{hover} ({})", key(ui, &CANCEL))).on_disabled_hover_text(hover).clicked() {
-                    *command = Some(Command::Cancel);
                 }
             });
         });

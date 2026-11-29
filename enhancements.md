@@ -53,3 +53,7 @@
   - [x] Mac
   - [x] Linux
   - [x] Windows
+- [ ] 2026-11-29: The buttons at the bottom right in the order Start · Pause · Clear · Cancel, with a new Clear button that empties the list ("I noticed there currently is no quick way to do this").
+  - [ ] Mac
+  - [ ] Linux
+  - [ ] Windows

@@ -190,7 +190,7 @@ end, ☰. Below it:
 - **Scan summary:** photos, videos, total size, already on the destination, to transfer.
 - **Transfer list:** one row per file, with name, size, state (waiting, hashing, uploading %, done, already
   there, failed with reason) and a filter for each state. Select All and Deselect All, and Retry Failed.
-- **Footer:** overall progress, speed, time left, and Start / Pause / Cancel.
+- **Footer:** overall progress, speed, time left, and, from the left, Start / Pause / Clear / Cancel (Clear empties the list and forgets the source; the destination stays).
 - **☰ menu:** Servers…, Google Account…, Settings…, Back Up App Data…, Restore App Data…, Help, About. Help's
   shortcut is ⌘? on the Mac and F1 on Linux and Windows, as their own apps have it.
 
