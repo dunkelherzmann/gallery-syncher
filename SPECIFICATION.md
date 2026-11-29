@@ -176,7 +176,8 @@ end, ☰. Below it:
 - **Transfer list:** one row per file, with name, size, state (waiting, hashing, uploading %, done, already
   there, failed with reason) and a filter for each state. Select All and Deselect All, and Retry Failed.
 - **Footer:** overall progress, speed, time left, and Start / Pause / Cancel.
-- **☰ menu:** Servers…, Google account…, Settings…, Back Up App Data…, Restore App Data…, Help, About.
+- **☰ menu:** Servers…, Google account…, Settings…, Back Up App Data…, Restore App Data…, Help, About. Help's
+  shortcut is ⌘? on the Mac and F1 on Linux and Windows, as their own apps have it.
 
 On Linux, Destinations leave out iCloud Photos (section 3.3). Keep on Top's shortcut there is Ctrl+Shift+T, since
 Ubuntu opens a terminal on Ctrl+Alt+T. GNOME on Wayland lets no app keep itself above other windows, so the app
