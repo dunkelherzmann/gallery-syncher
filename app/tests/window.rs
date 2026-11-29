@@ -429,12 +429,14 @@ fn icloud_photos_to_immich_ready() {
     results.unwrap();
 }
 
-/// Linux and Windows read iCloud Photos from Apple's export: the From list offers it in place of the Photos library,
-/// and Linux's To list leaves out iCloud Photos, which it can't write into (spec 3.3).
+/// Linux and Windows read iCloud Photos from Apple's export. Linux offers it in place of the Photos library and its
+/// To list leaves out iCloud Photos, which it can't write into; Windows also keeps iCloud Photos, the iCloud for
+/// Windows folder, both ways (spec 3.3).
 #[test]
 #[cfg(not(target_os = "macos"))]
 fn apples_export_to_immich_ready() {
-    assert!(SourceKind::ALL.contains(&SourceKind::AppleExport) && !SourceKind::ALL.contains(&SourceKind::Photos));
+    assert!(SourceKind::ALL.contains(&SourceKind::AppleExport));
+    assert_eq!(SourceKind::ALL.contains(&SourceKind::Photos), cfg!(windows));
     assert_eq!(DestKind::ALL.contains(&DestKind::Photos), cfg!(windows));
     let mut results = egui_kittest::SnapshotResults::default();
     for (theme, mode) in THEMES {
