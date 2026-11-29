@@ -464,8 +464,14 @@ fn apples_export_to_immich_ready() {
         shows(&h, "Ready · 4 to transfer");
         away(&mut h);
         picture(&mut h, &format!("apple-export-ready-{mode}"));
-        // The From and To lists, open: Apple Export in place of iCloud Photos; on Linux no iCloud Photos to send to.
-        for (list, name) in [("Where the photos and videos come from.", "from-list"), ("Where they go. For Immich, the server chosen at the top.", "to-list")] {
+        // Linux's From and To lists, open: Apple Export in place of iCloud Photos, and no iCloud Photos to send to.
+        // (Windows draws its own From list in `windows_from_list_and_icloud_not_set_up`.)
+        let lists: &[(&str, &str)] = if cfg!(target_os = "linux") {
+            &[("Where the photos and videos come from.", "from-list"), ("Where they go. For Immich, the server chosen at the top.", "to-list")]
+        } else {
+            &[]
+        };
+        for &(list, name) in lists {
             h.get_by_label(list).click();
             h.run_ok();
             away(&mut h);
