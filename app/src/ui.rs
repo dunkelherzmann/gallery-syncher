@@ -41,6 +41,16 @@ const ICLOUD_MISSING: &str = "iCloud for Windows isn't set up on this PC.";
 const HELP: KeyboardShortcut = KeyboardShortcut::new(Modifiers { shift: true, ..Modifiers::COMMAND }, Key::Slash);
 #[cfg(not(target_os = "macos"))]
 const HELP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F1);
+/// Quit: ⌘Q on the Mac, Ctrl+Q on Linux; Windows closes with its own Alt+F4, so Exit has no key of ours.
+#[cfg(not(windows))]
+const QUIT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Q);
+/// The last item of the ☰ menu: each system's own word for leaving the app.
+#[cfg(target_os = "macos")]
+const QUIT_LABEL: &str = "Quit Gallery Syncher";
+#[cfg(windows)]
+const QUIT_LABEL: &str = "Exit";
+#[cfg(all(not(target_os = "macos"), not(windows)))]
+const QUIT_LABEL: &str = "Quit";
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
 const OPEN_DEST: KeyboardShortcut = KeyboardShortcut::new(Modifiers { shift: true, ..Modifiers::COMMAND }, Key::O);
 
@@ -245,6 +255,7 @@ pub enum Command {
     Restore,
     Help,
     About,
+    Quit,
     Appear(Appearance),
 }
 
@@ -420,6 +431,8 @@ impl AppState {
                 if !typing {
                     keys.extend([(START, Command::Start), (CANCEL, Command::Cancel), (SELECT_ALL, Command::SelectAll)]);
                 }
+                #[cfg(not(windows))]
+                keys.push((QUIT, Command::Quit));
                 for (shortcut, value) in keys {
                     if input.consume_shortcut(&shortcut) {
                         command = Some(value);
@@ -484,7 +497,9 @@ impl AppState {
             self.list(ui, &mut command);
         });
         self.dialogs(ui, &mut command);
-        if let Some(c) = command {
+        if command == Some(Command::Quit) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        } else if let Some(c) = command {
             self.run(c);
         }
         if self.busy() {
@@ -725,6 +740,8 @@ impl AppState {
             Command::Settings => self.dialog = Dialog::Settings,
             Command::Help => self.dialog = Dialog::Help,
             Command::About => self.dialog = Dialog::About,
+            // The window closes it (`update` sends ViewportCommand::Close); nothing to do here.
+            Command::Quit => {}
             Command::BackUp => {
                 if let Some(file) = rfd::FileDialog::new().set_title("Back Up App Data").set_file_name("Gallery Syncher backup.gsbackup").save_file() {
                     self.dialog = match self.data.back_up(&file) {
@@ -1054,6 +1071,13 @@ impl AppState {
             ui.separator();
             item(ui, command, Command::Help, true, &format!("{APP_NAME} Help"), &key(ui, &HELP), "How to move photos and videos with this app.");
             item(ui, command, Command::About, true, &format!("About {APP_NAME}"), "", "Version and author.");
+            ui.separator();
+            #[cfg(not(windows))]
+            let quit_key = key(ui, &QUIT);
+            #[cfg(windows)]
+            let quit_key = String::new();
+            let quit_hover = if running { "Close the app. The transfer stops; files already sent stay sent, and the rest wait for the next Start." } else { "Close the app." };
+            item(ui, command, Command::Quit, true, QUIT_LABEL, &quit_key, quit_hover);
         });
         let bars = menu.rect.center();
         let stroke = Stroke::new(1.5, ui.visuals().widgets.inactive.fg_stroke.color);

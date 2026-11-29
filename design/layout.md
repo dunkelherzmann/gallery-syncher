@@ -64,7 +64,8 @@ beside each PNG). Markers on the pictures match the rows of `references.md`.
 
 Servers… · Google Account… · Settings… (⌘,) · — · Transfer ▸ (Start ↩, Pause/Resume ⌥⌘P, Cancel esc, — ,
 Retry Failed ⌘R) · Edit ▸ (Find ⌘F, Select All ⌘A, Deselect All ⇧⌘A) · View ▸ (Keep on Top ⌥⌘T) · — ·
-Back Up App Data… · Restore App Data… · — · Gallery Syncher Help (⌘?) · About Gallery Syncher
+Back Up App Data… · Restore App Data… · — · Gallery Syncher Help (⌘?) · About Gallery Syncher · — ·
+Quit Gallery Syncher (⌘Q; Linux "Quit" Ctrl+Q, Windows "Exit" with no key of ours: Alt+F4 is the system's)
 
 The Transfer, Edit and View submenus are new in this round: the spec says every command has a menu item, and
 these carry them. The spec's ☰ list needs them added once Herbert approves.

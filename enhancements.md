@@ -37,3 +37,7 @@
 - [ ] 2026-11-28 (Linux), found in testing: the portable Linux variant (a single binary to run without installing), beside the Flatpak (product rule: two variants per system).
   - [ ] Linux
 - [x] 2026-11-29: Import the Google OAuth client JSON (each person's own: the file is the app's ID, not an account) for any use of the Google routes: `gallery-syncher google-client <file.json>` keeps it in the vault (the window's Google Account sheet will add the same, with its mockup). Guide `docs/google-cloud-setup.md` with every step; helper scripts `scripts/google-cloud-setup.sh` and `.ps1` open each page in order and import the file (Google has no API for the consent screen or a Desktop client, so those steps can't be fully automated; with gcloud signed in, the project and APIs are).
+- [ ] 2026-11-29: An exit option at the end of the ☰ menu: Quit Gallery Syncher (⌘Q) on the Mac, Quit (Ctrl+Q) on Linux, Exit on Windows.
+  - [ ] Mac
+  - [ ] Linux
+  - [ ] Windows
