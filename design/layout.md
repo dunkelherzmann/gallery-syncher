@@ -41,12 +41,14 @@ beside each PNG). Markers on the pictures match the rows of `references.md`.
    - Pending Herbert's decision (spec 3.3): on Linux and Windows the From list would also hold **iCloud Photos
      (web)**, read through icloud.com, with an Apple ID sign-in sheet (two-factor code included) mocked later,
      before it is built.
-   - To: Immich, iCloud Photos (Mac), Google Photos, Folder. To = Immich has no slot: the server is the header's.
+   - To: Immich, iCloud Photos (Mac), Google Photos, Google Drive, Folder. To = Immich has no slot: the server is
+     the header's. To = Google Drive has a grey label "Syncher folder, a folder per album" (no pop-up).
      To = Folder has path + Choose…; To = iCloud Photos and Google Photos have a pop-up for the destination albums: "Albums named as on Immich" (default) or one chosen album.
 4. **Notice line** (only for routes that have one, with at most one option at its right):
    - iCloud Photos → Immich: "Originals kept only in iCloud are downloaded first." · option "Also upload
      originals of edited photos" (off).
    - To = Google Photos: "Google Photos can't receive favourites."
+   - To = Google Drive, not signed in: "Not signed in to Google. Sign in to send to Google Drive." · Sign In….
    - To = iCloud Photos on Linux or Windows: "Only the files reach iCloud from here; full metadata needs the Mac."
    - From = Google Takeout, when some files couldn't be matched to a JSON file: "N files have no metadata match;
      they are listed under Waiting with their file dates." 
@@ -177,6 +179,7 @@ centred).
 | Album picker | Which albums to copy: all of them, or the ones you tick. | — |
 | To picker | Where they go. For Immich, the server chosen at the top. | — |
 | Album pop-up (To = Google Photos) | Which Google Photos albums the files go into (albums this app makes). | — |
+| Drive label (To = Google Drive) | Files go into the folder Syncher at the top of your Google Drive, each in a folder named after its first album; files in no album go into Syncher itself. | — |
 | Destination Choose… | Choose the folder to save into. | ⇧⌘O |
 | Notice option (edited originals) | Also upload the original of each edited photo, beside the edited one. | — |
 | Summary figures | Each figure's meaning, e.g. "Files the destination already has; they are skipped." | — |
@@ -230,8 +233,8 @@ Photos when there is no Google sign-in. A sheet like the others, 600 pt wide lik
 block with its button at the right); its height follows its content (32 pt, then the button row).
 
 1. Title: Google Account.
-2. One line, two at this width: "Sending to Google Photos and reading Takeout from Google Drive need your own Google
-   Cloud client. It is free and made once, in about ten minutes."
+2. One line, two at this width: "Sending to Google Photos or Google Drive and reading Takeout from Google Drive need
+   your own Google Cloud client. It is free and made once, in about ten minutes."
 3. **Google Cloud client** (label above), a box with one row:
    - None: hollow dot, "No client imported", under it "The .json file Google Cloud gives you (step 6 of the
      guide)." · **Import Client File…** (a file dialog for `.json`; dropping the file on the sheet does the same).
@@ -248,9 +251,9 @@ block with its button at the right); its height follows its content (32 pt, then
      · **Copy Link** (a button: copies the sign-in address, for when no browser opened) · **Cancel** (stops
      listening; nothing saved). Done also cancels.
    - Signed in: dot, "Signed in to Google" (bold; the project stays in the client box). The app doesn't know the
-     account's address: `SCOPES` has no `openid`/`email`, and none are added (decided 2026-11-29). Then two ticked lines:
-     "Adds photos and videos to Google Photos, in albums it makes" and "Reads your Takeout archives in Google
-     Drive" (from `SCOPES`) · **Sign Out**, centred on the block (revokes the token at Google and removes it from
+     account's address: `SCOPES` has no `openid`/`email`, and none are added (decided 2026-11-29). Then three ticked
+     lines: "Adds photos and videos to Google Photos, in albums it makes", "Saves files in its own Syncher folder in
+     Google Drive" and "Reads your Takeout archives in Google Drive" (from `SCOPES`) · **Sign Out**, centred on the block (revokes the token at Google and removes it from
      the vault; nothing in Google Photos or Drive is touched).
    - Ended or failed: the error icon, "Not signed in" (bold), under it the reason in the normal text colour: "The
      Google sign-in has ended. Sign in again." (refresh token refused, e.g. after 7 days in Testing), "Google

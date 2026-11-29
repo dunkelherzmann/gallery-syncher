@@ -39,7 +39,8 @@ Commands:
   transfer --from <place> --to <place>
                                Any source to any destination. Places: folder:<path>, immich,
                                immich:<album>,<album>, google (Google Photos, a destination only;
-                               google:<album> puts everything in one album),
+                               google:<album> puts everything in one album), drive (Google Drive, a
+                               destination only: the folder Syncher at the top of Drive, a folder per album),
                                photos (photos:edited-originals also sends the
                                original of each edited photo), takeout:<archive>,<archive> and
                                apple-export:<zip>,<zip> (Apple's export of iCloud Photos; sources only).
@@ -51,7 +52,7 @@ Commands:
   google-client [<file.json>]  Import your own Google Cloud OAuth client (type “Desktop app”; how to make one:
                                docs/google-cloud-setup.md) into the saved sign-ins, or show the one imported.
                                Its secret is never printed.
-  google-login                 Sign in to Google in the browser (needs google-client first), for Google Photos.
+  google-login                 Sign in to Google in the browser (needs google-client first), for Google Photos and Drive.
   google-logout                Sign out of Google and cancel the app's access there (the imported client stays).
   immich-to-google             Send the current server's photos and videos to Google Photos, into albums named as
                                on Immich (--album as for download). photos-to-google does the same from the

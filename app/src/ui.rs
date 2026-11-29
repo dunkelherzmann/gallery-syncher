@@ -48,6 +48,7 @@ const SETTINGS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key
 /// The footer when Google Photos is chosen with no Google sign-in; the notice line has the Sign In… button.
 const GOOGLE_SIGN_IN: &str = "Sign in to Google to start";
 const GOOGLE_NOTICE: &str = "Not signed in to Google. Sign in to send to Google Photos.";
+const DRIVE_NOTICE: &str = "Not signed in to Google. Sign in to send to Google Drive.";
 /// The footer's short line when iCloud Photos is chosen on Windows without iCloud for Windows.
 const ICLOUD_MISSING: &str = "iCloud for Windows isn't set up on this PC.";
 
@@ -107,20 +108,22 @@ pub enum DestKind {
     Photos,
     Folder,
     Google,
+    Drive,
 }
 
 impl DestKind {
     /// The To list. Linux can't write into iCloud Photos (spec 3.3), so it isn't offered there.
     #[cfg(not(target_os = "linux"))]
-    pub const ALL: &[DestKind] = &[DestKind::Immich, DestKind::Photos, DestKind::Google, DestKind::Folder];
+    pub const ALL: &[DestKind] = &[DestKind::Immich, DestKind::Photos, DestKind::Google, DestKind::Drive, DestKind::Folder];
     #[cfg(target_os = "linux")]
-    pub const ALL: &[DestKind] = &[DestKind::Immich, DestKind::Google, DestKind::Folder];
+    pub const ALL: &[DestKind] = &[DestKind::Immich, DestKind::Google, DestKind::Drive, DestKind::Folder];
     fn label(self) -> &'static str {
         match self {
             DestKind::Immich => "Immich",
             DestKind::Photos => "iCloud Photos",
             DestKind::Folder => "Folder",
             DestKind::Google => "Google Photos",
+            DestKind::Drive => "Google Drive",
         }
     }
 }
@@ -580,7 +583,8 @@ impl AppState {
             } else if matches!(&self.phase, Phase::Idle(Some(e)) if e == GOOGLE_SIGN_IN) {
                 // To Google Photos with no sign-in: the notice line with its one button (design/to-google-signed-out).
                 ui.add_space(4.0);
-                if notice_with_button(ui, GOOGLE_NOTICE, "Sign In…", "Open Google Account… to import your client or sign in.") {
+                let words = if self.settings.to == DestKind::Drive { DRIVE_NOTICE } else { GOOGLE_NOTICE };
+                if notice_with_button(ui, words, "Sign In…", "Open Google Account… to import your client or sign in.") {
                     command = Some(Command::GoogleAccount);
                 }
             } else if let Some(notice) = self.notice() {
@@ -684,15 +688,16 @@ impl AppState {
             DestKind::Folder => Place::Folder(self.settings.to_folder.clone().ok_or(None)?),
             DestKind::Immich => Place::Immich(vec![]),
             DestKind::Photos => Place::Photos(false),
-            DestKind::Google => {
+            DestKind::Google | DestKind::Drive => {
                 // Read from disk: the command line may have signed in since the vault was unlocked here.
                 let Some((pw, _)) = &self.vault else {
-                    return Err(Some(if self.data.has_vault() { "Unlock the saved sign-ins to use Google Photos.".into() } else { GOOGLE_SIGN_IN.into() }));
+                    let what = self.settings.to.label();
+                    return Err(Some(if self.data.has_vault() { format!("Unlock the saved sign-ins to use {what}.") } else { GOOGLE_SIGN_IN.into() }));
                 };
                 if self.data.open(pw).ok().and_then(|s| s.google).is_none() {
                     return Err(Some(GOOGLE_SIGN_IN.into()));
                 }
-                Place::GooglePhotos(self.settings.google_album.clone())
+                if self.settings.to == DestKind::Drive { Place::GoogleDrive } else { Place::GooglePhotos(self.settings.google_album.clone()) }
             }
         };
         if cfg!(windows) && (from.same_kind(&Place::Photos(false)) || to.same_kind(&Place::Photos(false))) && (self.icloud_check)().is_err() {
@@ -1388,7 +1393,7 @@ impl AppState {
         let (menu, _) = egui::containers::menu::MenuButton::from_button(Button::new("     ").min_size(vec2(34.0, 30.0))).ui(ui, |ui| {
             ui.set_min_width(240.0);
             item(ui, command, Command::Servers, true, "Servers…", "", "Your saved Immich servers: use one, sign in to another, or sign out.");
-            item(ui, command, Command::GoogleAccount, true, "Google Account…", "", "Your own Google Cloud client and the Google sign-in, for Google Photos and Takeout in Google Drive.");
+            item(ui, command, Command::GoogleAccount, true, "Google Account…", "", "Your own Google Cloud client and the Google sign-in, for Google Photos, Google Drive and Takeout in Drive.");
             item(ui, command, Command::Settings, true, "Settings…", &key(ui, &SETTINGS), "Light or dark, and where the app keeps its data.");
             ui.separator();
             ui.menu_button("Transfer", |ui| {
@@ -1568,6 +1573,9 @@ impl AppState {
                     .on_hover_text("Each album at the source becomes a Photos album of the same name; missing ones are made.");
             } else if self.settings.to == DestKind::Google {
                 self.google_album_picker(ui, running);
+            } else if self.settings.to == DestKind::Drive {
+                ui.label(RichText::new("Syncher folder, a folder per album").color(theme::of(ui).secondary))
+                    .on_hover_text("Files go into the folder Syncher at the top of your Google Drive, each in a folder named after its first album; files in no album go into Syncher itself.");
             }
             if self.settings.to == DestKind::Folder {
                 path_field(ui, self.settings.to_folder.as_ref().map(|p| (tilde(p), p.display().to_string())), "No folder chosen", 150.0, self.dialog == Dialog::None);
@@ -2424,7 +2432,7 @@ impl AppState {
                 }
                 let closed = modal(ui, "google-account", SERVERS_SHEET, |ui| {
                     sheet_title(ui, "Google Account");
-                    grey(ui, "Sending to Google Photos and reading Takeout from Google Drive need your own Google Cloud client. It is free and made once, in about ten minutes.");
+                    grey(ui, "Sending to Google Photos or Google Drive and reading Takeout from Google Drive need your own Google Cloud client. It is free and made once, in about ten minutes.");
                     ui.add_space(14.0);
                     field_label(ui, "Google Cloud client");
                     match &client {
@@ -2481,14 +2489,14 @@ impl AppState {
                             }
                         });
                     } else if account.is_some() {
-                        let hover = "What the app can do. In Google Photos it sees only what it added; in Drive it can read your files, and looks only for Takeout archives.";
+                        let hover = "What the app can do. In Google Photos it sees only what it added; in Drive it can read your files, looks only for Takeout archives, and changes only what it made.";
                         google_box(ui, RowIcon::Filled, "Signed in to Google", Some(hover), |ui| {
                             row_title(ui, "Signed in to Google");
                             ui.add_space(6.0);
                             // Rows as tall as a line of text, not as a button.
                             ui.spacing_mut().interact_size.y = 18.0;
                             ui.spacing_mut().item_spacing.y = 4.0;
-                            for line in ["Adds photos and videos to Google Photos, in albums it makes", "Reads your Takeout archives in Google Drive"] {
+                            for line in ["Adds photos and videos to Google Photos, in albums it makes", "Saves files in its own Syncher folder in Google Drive", "Reads your Takeout archives in Google Drive"] {
                                 // The tick at the top left, the line wrapping beside it (wider text off the Mac).
                                 ui.horizontal_top(|ui| {
                                     let (r, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());

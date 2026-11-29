@@ -71,6 +71,7 @@ before a transfer about what the destination will drop.
 | Folder | yes | yes | yes | everything: an `.xmp` sidecar beside each file, a subfolder per album, the capture date as modified time | — |
 | iCloud Photos | Photos library import (PhotoKit) | not offered (section 3.3) | files into the iCloud for Windows Photos folder | Mac: everything; Windows: only what is inside the file | fnd_6, fnd_14 |
 | Google Photos | Library API upload | same | same | description and app-made albums; date and location only from inside the file; no favourites | fnd_9 |
+| Google Drive | Drive API upload into the app's Syncher folder | same | same | everything, as a folder: an `.xmp` sidecar, a sub-folder per album, the capture date as modified time, the description, favourites as Drive's star | — |
 
 A source and destination that are the same place (Immich to Immich, Google to Google) are not offered.
 
@@ -174,7 +175,21 @@ A source and destination that are the same place (Immich to Immich, Google to Go
   album. Google reads the capture date from the file's EXIF. Favourites can't be set through the API, so the
   window says so.
 
-### 3.6 Immich → Folder
+### 3.6 Any source → Google Drive
+
+- Files go, unchanged, into a folder named Syncher at the top of the user's Google Drive, each in a sub-folder named
+  after its first album; a file in no album goes into Syncher itself. Missing folders are made.
+- Same Google sign-in as section 3.5, with Drive's `drive.file` permission: the app may change only what it made.
+  Syncher carries an app property (`gallerySyncher=root`), so it is the app's own folder and is found again even
+  when renamed. A sign-in made before this permission existed is told to sign in to Google again.
+- Each file goes up in one resumable upload, with the capture date as its modified time, the description, and
+  favourites as Drive's star; the source's `.xmp` sidecar, or one written when there is more to keep, goes beside it.
+- Drive says what it already has (the receiving end decides): a file of the same name and size in the same folder,
+  with the same SHA-1 when both sides know it, is "Already there".
+- The window's To list has Google Drive, shown as "Syncher folder, a folder per album"; with no sign-in it says
+  "Not signed in to Google. Sign in to send to Google Drive." with Sign In…. Command line: `--to drive`.
+
+### 3.7 Immich → Folder
 
 - Downloads the chosen albums, or everything, as originals into a folder, one subfolder per album. Each file keeps
   the server's file name and gets its capture date as its modified time. Files already there with the same SHA-1

@@ -48,8 +48,8 @@ fi
 
 step "3. Consent screen" "https://console.cloud.google.com/auth/overview/create$q" \
   "App name Gallery Syncher, your address for support and contact, Audience External; tick the User Data Policy, Continue, Create."
-echo "The three scopes to paste in the next step:"
-echo "  https://www.googleapis.com/auth/photoslibrary.appendonly,https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata,https://www.googleapis.com/auth/drive.readonly"
+echo "The four scopes to paste in the next step:"
+echo "  https://www.googleapis.com/auth/photoslibrary.appendonly,https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata,https://www.googleapis.com/auth/drive.readonly,https://www.googleapis.com/auth/drive.file"
 step "4. Scopes" "https://console.cloud.google.com/auth/scopes$q" \
   "Add or remove scopes > Manually add scopes: paste them, Add to table, Update, then Save."
 step "5. Test user" "https://console.cloud.google.com/auth/audience$q" \

@@ -330,6 +330,50 @@ fn a_folder_goes_to_another_folder_through_the_window() {
 }
 
 #[test]
+fn google_drive_is_in_the_to_list_and_sends_to_the_syncher_folder() {
+    let mut results = egui_kittest::SnapshotResults::default();
+    for (theme, mode) in THEMES {
+        let d = folder(&format!("drive-{mode}"));
+        let src = d.join("Family");
+        jpeg(&src, "IMG_4019.JPG");
+        let data = DataDir { root: d.join("data") };
+        data.save("admin-test", &gs_core::store::Secrets::default()).unwrap();
+        let s2 = src.clone();
+        let mut h = window(theme, d.join("data"), move |s| {
+            s.vault = Some(("admin-test".into(), gs_core::store::Secrets::default()));
+            s.dialog = Dialog::None;
+            s.server_state = ServerState::NoServer;
+            s.settings.from = SourceKind::Folder;
+            s.settings.from_folder = Some(s2.clone());
+            s.settings.to = DestKind::Drive;
+            s.rescan = true;
+        });
+        wait(&mut h, "the reason Google can't be used", |s| matches!(&s.phase, Phase::Idle(Some(e)) if e == "Sign in to Google to start"));
+        shows(&h, "Not signed in to Google. Sign in to send to Google Drive.");
+        shows(&h, "Syncher folder, a folder per album");
+        assert!(h.get_by_label("Start").accesskit_node().is_disabled());
+        away(&mut h);
+        picture(&mut h, &format!("to-drive-signed-out-{mode}"));
+        hover(&mut h, "Sign In…");
+        shows(&h, "Open Google Account… to import your client or sign in.");
+        picture(&mut h, &format!("to-drive-signed-out-hover-{mode}"));
+        // Signed in: Drive has no Syncher yet, so everything is to transfer.
+        let mut on_disk = data.open("admin-test").unwrap();
+        on_disk.google = Some(gs_core::store::GoogleAccount { client_id: "c".into(), client_secret: "s".into(), refresh_token: "r".into(), ..Default::default() });
+        data.save("admin-test", &on_disk).unwrap();
+        st_mut(&mut h).rescan = true;
+        wait(&mut h, "the scan", |s| s.phase == Phase::Ready);
+        shows(&h, "To transfer: 1");
+        assert!(GOOGLE_SEEN.lock().unwrap().iter().any(|r| r.starts_with("GET /drive/v3/files?q=appProperties")), "Drive was asked for Syncher");
+        hover(&mut h, "Syncher folder, a folder per album");
+        shows(&h, "Files go into the folder Syncher at the top of your Google Drive, each in a folder named after its first album; files in no album go into Syncher itself.");
+        picture(&mut h, &format!("to-drive-{mode}"));
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
+}
+
+#[test]
 fn google_photos_is_in_the_to_list_and_says_when_google_isnt_signed_in() {
     let mut results = egui_kittest::SnapshotResults::default();
     for (theme, mode) in THEMES {
@@ -1174,13 +1218,14 @@ fn the_google_account_sheet_goes_through_its_states() {
         h.run_ok();
         shows(&h, "Your client is in Testing, so Google ends this sign-in after 7 days (on 6 December). Publishing it in Google Cloud stops that; the guide shows how.");
         shows(&h, "Adds photos and videos to Google Photos, in albums it makes");
+        shows(&h, "Saves files in its own Syncher folder in Google Drive");
         hover(&mut h, "Sign Out");
         shows(&h, "Sign out here and cancel the app's access at Google. Nothing is deleted.");
         picture(&mut h, &format!("google-account-signed-in-{mode}"));
         let r = h.get_by_label_contains("Reads your Takeout archives in Google Drive").rect();
         h.hover_at(egui::pos2(r.right() + 4.0, r.center().y));
         h.run_steps(50);
-        shows(&h, "What the app can do. In Google Photos it sees only what it added; in Drive it can read your files, and looks only for Takeout archives.");
+        shows(&h, "What the app can do. In Google Photos it sees only what it added; in Drive it can read your files, looks only for Takeout archives, and changes only what it made.");
         picture(&mut h, &format!("google-account-row-hover-{mode}"));
         // Sign Out: forgotten here, revoked at Google; the client stays.
         h.get_by_label("Sign Out").click();

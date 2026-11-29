@@ -29,6 +29,9 @@ pub enum Place {
     /// back only what it made. With an album name, everything goes into that one app-made album; without, into
     /// albums named as at the source.
     GooglePhotos(Option<String>),
+    /// Google Drive, through the same Google sign-in (spec 3.6): into the app's folder Syncher at the top of Drive,
+    /// a sub-folder per album. A destination only.
+    GoogleDrive,
 }
 
 impl Place {
@@ -43,9 +46,10 @@ impl Place {
             "folder" if !rest.is_empty() => Ok(Place::Folder(expand(rest))),
             "photos" | "icloud" => Ok(Place::Photos(rest == "edited-originals")),
             "google" | "google-photos" => Ok(Place::GooglePhotos(Some(rest.trim()).filter(|a| !a.is_empty()).map(String::from))),
+            "drive" | "google-drive" => Ok(Place::GoogleDrive),
             "apple-export" if !rest.is_empty() => Ok(Place::AppleExport(rest.split(',').map(str::trim).filter(|s| !s.is_empty()).map(expand).collect())),
             "takeout" if !rest.is_empty() => Ok(Place::Takeout(rest.split(',').map(str::trim).filter(|s| !s.is_empty()).map(expand).collect())),
-            _ => Err(format!("\"{text}\" isn't a place. Use folder:<path>, immich, immich:<album>,<album> or takeout:<archive>,<archive> or apple-export:<zip>,<zip> or photos or google.")),
+            _ => Err(format!("\"{text}\" isn't a place. Use folder:<path>, immich, immich:<album>,<album> or takeout:<archive>,<archive> or apple-export:<zip>,<zip> or photos or google or drive.")),
         }
     }
 
@@ -121,6 +125,7 @@ pub fn source(place: &Place, server: Option<&Server>) -> Result<Arc<dyn Source>,
             let types = server.and_then(|s| s.media_types().ok());
             Ok(Arc::new(crate::apple_export::AppleExportSource::new(inputs.clone(), types)))
         }
+        Place::GoogleDrive => Err("Google Drive is only a destination here. To bring Takeout archives from Drive, choose Google Takeout.".into()),
         Place::GooglePhotos(_) => Err("Google Photos is only a destination: Google lets an app read back only what it made. To bring photos from Google, use a Google Takeout.".into()),
     }
 }
@@ -146,6 +151,10 @@ pub fn destination(place: &Place, server: Option<&Server>, google: Option<&crate
             let mut dest = crate::google::GooglePhotosDestination::new(google);
             dest.one_album = one_album.clone();
             Ok(Arc::new(dest))
+        }
+        Place::GoogleDrive => {
+            let account = google.ok_or(NOT_SIGNED_IN_GOOGLE)?;
+            Ok(Arc::new(crate::google::GoogleDriveDestination::new(crate::google::Google::new(account.clone(), crate::google::Endpoints::from_env()))))
         }
     }
 }
@@ -207,6 +216,18 @@ mod tests {
         assert!(Place::parse("dropbox").is_err());
         assert!(Place::parse("folder:").is_err());
         assert!(Place::Immich(vec![]).same_kind(&Place::Immich(vec!["a".into()])));
+    }
+
+    #[test]
+    fn google_drive_is_a_destination_that_needs_a_google_sign_in() {
+        assert_eq!(Place::parse("drive").unwrap(), Place::GoogleDrive);
+        assert_eq!(Place::parse("google-drive").unwrap(), Place::GoogleDrive);
+        assert!(!Place::GoogleDrive.needs_server());
+        assert!(source(&Place::GoogleDrive, None).err().unwrap().contains("only a destination"));
+        let d = tempfile::tempdir().unwrap();
+        assert!(destination(&Place::GoogleDrive, None, None, d.path()).err().unwrap().contains("google-login"));
+        let account = crate::store::GoogleAccount::default();
+        assert_eq!(destination(&Place::GoogleDrive, None, Some(&account), d.path()).ok().unwrap().describe(), "Google Drive (Syncher)");
     }
 
     #[test]

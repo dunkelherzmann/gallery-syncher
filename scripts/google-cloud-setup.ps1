@@ -42,8 +42,8 @@ if ($gcloud -and (& gcloud auth list --filter=status:ACTIVE --format='value(acco
 $q = "?project=$Project"
 
 Step '3. Consent screen' "https://console.cloud.google.com/auth/overview/create$q" 'App name Gallery Syncher, your address for support and contact, Audience External; tick the User Data Policy, Continue, Create.'
-Write-Host 'The three scopes to paste in the next step:'
-Write-Host '  https://www.googleapis.com/auth/photoslibrary.appendonly,https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata,https://www.googleapis.com/auth/drive.readonly'
+Write-Host 'The four scopes to paste in the next step:'
+Write-Host '  https://www.googleapis.com/auth/photoslibrary.appendonly,https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata,https://www.googleapis.com/auth/drive.readonly,https://www.googleapis.com/auth/drive.file'
 Step '4. Scopes' "https://console.cloud.google.com/auth/scopes$q" 'Add or remove scopes > Manually add scopes: paste them, Add to table, Update, then Save.'
 Step '5. Test user' "https://console.cloud.google.com/auth/audience$q" 'Test users > Add users: your own Google address, Enter, Save.'
 Step '6. Desktop client' "https://console.cloud.google.com/auth/clients/create$q" 'Application type Desktop app, name Gallery Syncher, Create, then Download JSON.'

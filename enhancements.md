@@ -57,3 +57,7 @@
   - [x] Mac
   - [x] Linux
   - [x] Windows
+- [ ] 2026-11-29: Google Drive as a destination ("Add the ability to send files into Google Drive into a Top level folder called Syncher and then use albums as sub-folders"): files go into a top-level Drive folder named Syncher, one sub-folder per album.
+  - [ ] Mac
+  - [ ] Linux
+  - [ ] Windows

@@ -14,8 +14,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Upload to Google Photos, see the albums the app made, read Drive's files (Takeout archives).
-pub const SCOPES: &str = "https://www.googleapis.com/auth/photoslibrary.appendonly https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata https://www.googleapis.com/auth/drive.readonly";
+/// Upload to Google Photos, see the albums the app made, read Drive's files (Takeout archives), and write files of
+/// its own into Drive (the Syncher folder).
+pub const SCOPES: &str = "https://www.googleapis.com/auth/photoslibrary.appendonly https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file";
 
 /// Reads the client file Google Cloud gives for an OAuth client (`client_secret_….json`). Only a "Desktop app"
 /// client (`installed`) can sign in through the loopback address; other kinds are explained, not guessed at.
@@ -69,6 +70,9 @@ fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout_read(Duration::from_secs(300)).build()
 }
 
+/// Said when the sign-in predates a permission the app now asks for (Google Drive's, for one).
+pub const NEEDS_NEW_SIGN_IN: &str = "Google needs a new sign-in to allow this. Sign in to Google again.";
+
 fn explain(e: ureq::Error) -> String {
     match e {
         ureq::Error::Status(code, resp) => {
@@ -77,6 +81,9 @@ fn explain(e: ureq::Error) -> String {
                 .ok()
                 .and_then(|v| v.pointer("/error/message").or_else(|| v.get("error_description")).or_else(|| v.get("error")).and_then(Value::as_str).map(String::from))
                 .unwrap_or_else(|| body.chars().take(200).collect());
+            if code == 403 && msg.to_lowercase().contains("insufficient authentication scopes") {
+                return NEEDS_NEW_SIGN_IN.to_string();
+            }
             format!("Google answered {code}: {msg}")
         }
         ureq::Error::Transport(t) => format!("Google didn't answer ({t})."),
@@ -323,14 +330,6 @@ impl Google {
     pub fn upload_bytes(&self, file: &Path, name: &str, progress: &Arc<AtomicU64>) -> Result<String, String> {
         let len = std::fs::metadata(file).map_err(|e| e.to_string())?.len();
         let f = std::fs::File::open(file).map_err(|e| format!("Can't read {}: {e}", file.display()))?;
-        struct Counting<R>(R, Arc<AtomicU64>);
-        impl<R: Read> Read for Counting<R> {
-            fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
-                let n = self.0.read(b)?;
-                self.1.fetch_add(n as u64, Ordering::Relaxed);
-                Ok(n)
-            }
-        }
         let r = self
             .auth(agent().post(&format!("{}/v1/uploads", self.endpoints.photos)))?
             .set("Content-Type", "application/octet-stream")
@@ -477,6 +476,197 @@ impl Destination for GooglePhotosDestination {
     }
 }
 
+/// Counts the bytes read through it, for progress.
+struct Counting<R>(R, Arc<AtomicU64>);
+impl<R: Read> Read for Counting<R> {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.0.read(b)?;
+        self.1.fetch_add(n as u64, Ordering::Relaxed);
+        Ok(n)
+    }
+}
+
+/// The folder at the top of the user's Drive that receives everything (spec 3.6).
+pub const DRIVE_FOLDER: &str = "Syncher";
+const FOLDER_MIME: &str = "application/vnd.google-apps.folder";
+/// The mark (an app property) on the app's own Syncher folder, so it is found again even if renamed.
+const MARK: (&str, &str) = ("gallerySyncher", "root");
+
+/// Text for a Drive search, quoted.
+fn quoted(s: &str) -> String {
+    format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"))
+}
+
+impl Google {
+    /// Every page of a Drive file search.
+    fn drive_search(&self, q: &str, fields: &str) -> Result<Vec<Value>, String> {
+        let mut out = Vec::new();
+        let mut page: Option<String> = None;
+        loop {
+            let mut r = self.auth(agent().get(&format!("{}/drive/v3/files", self.endpoints.drive)))?.query("q", q).query("fields", &format!("nextPageToken,files({fields})")).query("pageSize", "1000");
+            if let Some(p) = &page {
+                r = r.query("pageToken", p);
+            }
+            let v: Value = r.call().map_err(explain)?.into_json().map_err(|e| e.to_string())?;
+            out.extend(v.get("files").and_then(Value::as_array).cloned().unwrap_or_default());
+            match v.get("nextPageToken").and_then(Value::as_str) {
+                Some(p) => page = Some(p.to_string()),
+                None => return Ok(out),
+            }
+        }
+    }
+
+    /// Makes a Drive folder (at the top of Drive without a parent) and returns its id.
+    fn drive_make_folder(&self, name: &str, parent: Option<&str>) -> Result<String, String> {
+        let mut body = json!({ "name": name, "mimeType": FOLDER_MIME });
+        match parent {
+            Some(p) => body["parents"] = json!([p]),
+            None => body["appProperties"] = json!({ MARK.0: MARK.1 }),
+        }
+        let v: Value = self.auth(agent().post(&format!("{}/drive/v3/files", self.endpoints.drive)))?.query("fields", "id").send_json(body).map_err(explain)?.into_json().map_err(|e| e.to_string())?;
+        v.get("id").and_then(Value::as_str).map(String::from).ok_or_else(|| "Google Drive made no folder.".into())
+    }
+
+    /// Uploads `len` bytes as a new Drive file described by `meta` (a resumable upload, so large videos go in one
+    /// stream). Returns the file's id.
+    fn drive_upload(&self, body: impl Read, len: u64, meta: &Value) -> Result<String, String> {
+        let start = self
+            .auth(agent().post(&format!("{}/upload/drive/v3/files", self.endpoints.drive)))?
+            .query("uploadType", "resumable")
+            .query("fields", "id")
+            .set("X-Upload-Content-Length", &len.to_string())
+            .send_json(meta.clone())
+            .map_err(explain)?;
+        let session = start.header("Location").ok_or("Google Drive didn't start the upload.")?.to_string();
+        let v: Value = self.auth(agent().put(&session))?.set("Content-Length", &len.to_string()).send(body).map_err(explain)?.into_json().map_err(|e| e.to_string())?;
+        v.get("id").and_then(Value::as_str).map(String::from).ok_or_else(|| "Google Drive kept no file.".into())
+    }
+}
+
+/// Google Drive as a destination (spec 3.6): the bytes go up unchanged into the app's own folder Syncher at the top
+/// of the user's Drive, each file in a sub-folder named after its first album (files in no album sit in Syncher
+/// itself). The description, capture date (as the file's modified time) and favourite (as Drive's star) go with
+/// it; an `.xmp` sidecar beside it keeps the rest, as in a folder.
+pub struct GoogleDriveDestination {
+    pub google: Google,
+    /// Folder ids by album name; "" is Syncher itself.
+    folders: Mutex<Option<HashMap<String, String>>>,
+}
+
+impl GoogleDriveDestination {
+    pub fn new(google: Google) -> GoogleDriveDestination {
+        GoogleDriveDestination { google, folders: Mutex::new(None) }
+    }
+
+    /// Syncher and its album folders as Drive has them now; `None` when there is no Syncher yet.
+    fn read_folders(&self) -> Result<Option<HashMap<String, String>>, String> {
+        let q = format!("appProperties has {{ key={} and value={} }} and mimeType = {} and trashed = false", quoted(MARK.0), quoted(MARK.1), quoted(FOLDER_MIME));
+        let Some(root) = self.google.drive_search(&q, "id")?.first().and_then(|f| f.get("id")?.as_str().map(String::from)) else { return Ok(None) };
+        let mut map = HashMap::from([(String::new(), root.clone())]);
+        let q = format!("{} in parents and mimeType = {} and trashed = false", quoted(&root), quoted(FOLDER_MIME));
+        for f in self.google.drive_search(&q, "id,name")? {
+            if let (Some(id), Some(name)) = (f.get("id").and_then(Value::as_str), f.get("name").and_then(Value::as_str)) {
+                map.entry(name.to_string()).or_insert_with(|| id.to_string());
+            }
+        }
+        Ok(Some(map))
+    }
+
+    /// The id of the folder for this album ("" for Syncher), making Syncher and the album folder when missing.
+    fn folder(&self, album: &str) -> Result<String, String> {
+        let mut cache = self.folders.lock().unwrap();
+        if cache.is_none() {
+            *cache = self.read_folders()?;
+        }
+        if cache.is_none() {
+            let root = self.google.drive_make_folder(DRIVE_FOLDER, None)?;
+            *cache = Some(HashMap::from([(String::new(), root)]));
+        }
+        let map = cache.as_mut().unwrap();
+        if let Some(id) = map.get(album) {
+            return Ok(id.clone());
+        }
+        let id = self.google.drive_make_folder(album, Some(&map[""]))?;
+        map.insert(album.to_string(), id.clone());
+        Ok(id)
+    }
+}
+
+/// A file Drive has: size, SHA-1 (lower case) when Drive knows it, and id.
+type DriveFile = (u64, Option<String>, String);
+
+/// The folder a file goes into: its first album's name, or "" for Syncher itself.
+fn drive_album(a: &Asset) -> String {
+    a.albums.first().map(|s| s.trim().to_string()).unwrap_or_default()
+}
+
+impl Destination for GoogleDriveDestination {
+    fn describe(&self) -> String {
+        format!("Google Drive ({DRIVE_FOLDER})")
+    }
+
+    fn key(&self) -> String {
+        format!("drive:{}", self.google.account.client_id)
+    }
+
+    /// Drive itself says what it has: a file of the same name and size in the same folder, with the same SHA-1 when
+    /// it is known on both sides.
+    fn check(&self, items: &mut [Item]) -> Result<(), String> {
+        let Some(folders) = self.read_folders()? else { return Ok(()) };
+        let mut have: HashMap<(String, String), Vec<DriveFile>> = HashMap::new();
+        let mut order: Vec<_> = folders.iter().collect();
+        order.sort();
+        for (album, id) in order {
+            let q = format!("{} in parents and mimeType != {} and trashed = false", quoted(id), quoted(FOLDER_MIME));
+            for f in self.google.drive_search(&q, "id,name,size,sha1Checksum")? {
+                let size = f.get("size").and_then(|s| s.as_str().and_then(|s| s.parse().ok()).or_else(|| s.as_u64())).unwrap_or(0);
+                let sha1 = f.get("sha1Checksum").and_then(Value::as_str).map(str::to_lowercase);
+                if let (Some(id), Some(name)) = (f.get("id").and_then(Value::as_str), f.get("name").and_then(Value::as_str)) {
+                    have.entry((album.clone(), name.to_string())).or_default().push((size, sha1, id.to_string()));
+                }
+            }
+        }
+        *self.folders.lock().unwrap() = Some(folders);
+        for it in items.iter_mut() {
+            let Some(found) = have.get(&(drive_album(&it.asset), it.asset.filename.clone())) else { continue };
+            let same = found.iter().find(|(size, sha1, _)| {
+                *size == it.asset.size && match (sha1, &it.sha1) {
+                    (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+                    _ => true,
+                }
+            });
+            if let Some((_, _, id)) = same {
+                it.status = crate::transfer::Status::AlreadyThere;
+                it.sent_as = Some(id.clone());
+            }
+        }
+        Ok(())
+    }
+
+    fn put(&self, a: &Asset, file: &Path, _live_video: Option<&str>, progress: &Arc<AtomicU64>) -> Result<Sent, String> {
+        let parent = self.folder(&drive_album(a))?;
+        let created = a.created().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let mut meta = json!({ "name": a.filename, "parents": [parent], "modifiedTime": created, "starred": a.favorite });
+        if let Some(d) = a.description.as_deref().filter(|d| !d.is_empty()) {
+            meta["description"] = json!(d);
+        }
+        let len = std::fs::metadata(file).map_err(|e| e.to_string())?.len();
+        let f = std::fs::File::open(file).map_err(|e| format!("Can't read {}: {e}", file.display()))?;
+        let id = self.google.drive_upload(Counting(f, progress.clone()), len, &meta)?;
+        // The sidecar beside it, as in a folder: the one at the source, or one written when there is more to keep.
+        let xmp = match &a.sidecar {
+            Some(s) => Some(std::fs::read(s).map_err(|e| format!("Can't read {}: {e}", s.display()))?),
+            None if a.has_extra_metadata() => Some(crate::xmp::write(a).into_bytes()),
+            None => None,
+        };
+        if let Some(bytes) = xmp {
+            let side = json!({ "name": format!("{}.xmp", a.filename), "parents": meta["parents"], "modifiedTime": created });
+            self.google.drive_upload(bytes.as_slice(), bytes.len() as u64, &side)?;
+        }
+        Ok(Sent::new(id))
+    }
+}
+
 /// Fetches the Drive Takeout archives into `into` (kept between runs, fetched again only when the size changed),
 /// for the Takeout source to read in place. Returns the local paths.
 pub fn fetch_drive_takeouts(google: &Google, into: &Path, progress: &Arc<AtomicU64>) -> Result<Vec<PathBuf>, String> {
@@ -534,6 +724,7 @@ mod tests {
     fn fake(replies: Vec<&'static str>) -> (String, std::thread::JoinHandle<Vec<String>>) {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", l.local_addr().unwrap());
+        let base = url.clone();
         let h = std::thread::spawn(move || {
             let mut seen = Vec::new();
             for reply in replies {
@@ -551,7 +742,9 @@ mod tests {
                         }
                     }
                 }
-                write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len()).unwrap();
+                // "LOCATION" answers a resumable upload's start with where to send the bytes.
+                let (extra, reply) = if reply == "LOCATION" { (format!("Location: {base}/upload-session\r\n"), "") } else { (String::new(), reply) };
+                write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len()).unwrap();
                 seen.push(String::from_utf8_lossy(&got).to_string());
             }
             seen
@@ -742,5 +935,81 @@ mod tests {
         assert_eq!(fetch_drive_takeouts(&g, d.path(), &p).unwrap(), got);
         let seen = h.join().unwrap();
         assert!(seen[1].starts_with("GET /drive/v3/files?q=") && seen[2].starts_with("GET /drive/v3/files/f1?alt=media"));
+    }
+
+    fn one_jpeg(name: &str, bytes: &[u8]) -> (tempfile::TempDir, PathBuf, Asset) {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join(name);
+        std::fs::write(&file, bytes).unwrap();
+        let mut src = crate::folder::FolderSource::new(d.path(), None);
+        src.types.image.push(".jpg".into());
+        use crate::transfer::Source;
+        let asset = src.list().unwrap().remove(0);
+        (d, file, asset)
+    }
+
+    #[test]
+    fn drive_gets_a_syncher_folder_with_album_folders_and_the_file_with_its_details() {
+        let (url, h) = fake(vec![
+            r#"{"access_token":"at","expires_in":3600}"#,
+            r#"{"files":[]}"#,
+            r#"{"id":"root-1"}"#,
+            r#"{"id":"alb-1"}"#,
+            "LOCATION",
+            r#"{"id":"file-1"}"#,
+            "LOCATION",
+            r#"{"id":"xmp-1"}"#,
+        ]);
+        let dest = GoogleDriveDestination::new(Google::new(account(), endpoints(&url)));
+        let (_d, file, mut asset) = one_jpeg("IMG_1.jpg", b"jpeg bytes");
+        asset.albums = vec!["Beach 2019".into(), "Best".into()];
+        asset.description = Some("Sunset".into());
+        asset.favorite = true;
+        asset.taken = Some(chrono::DateTime::parse_from_rfc3339("2019-08-03T10:20:30Z").unwrap().with_timezone(&chrono::Utc));
+        let p = Arc::new(AtomicU64::new(0));
+        assert_eq!(dest.put(&asset, &file, None, &p).unwrap(), Sent::new("file-1"));
+        assert_eq!(p.load(Ordering::Relaxed), 10, "only the photo's bytes are counted");
+        assert_eq!(dest.describe(), "Google Drive (Syncher)");
+        let seen = h.join().unwrap();
+        assert!(seen[1].starts_with("GET /drive/v3/files?q=appProperties+has") || seen[1].starts_with("GET /drive/v3/files?q=appProperties%20has"), "{}", seen[1]);
+        assert!(seen[2].starts_with("POST /drive/v3/files") && seen[2].contains(r#""name":"Syncher""#) && seen[2].contains(r#""appProperties":{"gallerySyncher":"root"}"#) && !seen[2].contains("parents"), "{}", seen[2]);
+        assert!(seen[3].contains(r#""name":"Beach 2019""#) && seen[3].contains(r#""parents":["root-1"]"#), "the first album is the folder: {}", seen[3]);
+        assert!(seen[4].starts_with("POST /upload/drive/v3/files?uploadType=resumable") && seen[4].contains("X-Upload-Content-Length: 10"), "{}", seen[4]);
+        for part in [r#""name":"IMG_1.jpg""#, r#""parents":["alb-1"]"#, r#""modifiedTime":"2019-08-03T10:20:30.000Z""#, r#""starred":true"#, r#""description":"Sunset""#] {
+            assert!(seen[4].contains(part), "{part} in {}", seen[4]);
+        }
+        assert!(seen[5].starts_with("PUT /upload-session") && seen[5].ends_with("jpeg bytes"), "{}", seen[5]);
+        assert!(seen[6].contains(r#""name":"IMG_1.jpg.xmp""#) && seen[6].contains(r#""parents":["alb-1"]"#));
+        assert!(seen[7].starts_with("PUT /upload-session") && seen[7].contains("xmp"), "{}", seen[7]);
+    }
+
+    #[test]
+    fn drive_says_what_it_already_has_by_folder_name_size_and_sha1() {
+        let (url, h) = fake(vec![
+            r#"{"access_token":"at","expires_in":3600}"#,
+            r#"{"files":[{"id":"root-1"}]}"#,
+            r#"{"files":[{"id":"alb-1","name":"Beach"}]}"#,
+            r#"{"files":[{"id":"d-1","name":"IMG_1.jpg","size":"10","sha1Checksum":"ABC"},{"id":"d-2","name":"IMG_2.jpg","size":"10"}]}"#,
+            r#"{"files":[{"id":"d-1","name":"IMG_1.jpg","size":"10","sha1Checksum":"abc"}]}"#,
+        ]);
+        let dest = GoogleDriveDestination::new(Google::new(account(), endpoints(&url)));
+        let (_d, _file, asset) = one_jpeg("IMG_1.jpg", b"jpeg bytes");
+        let item = |name: &str, album: Option<&str>, sha1: Option<&str>| {
+            let mut a = asset.clone();
+            a.filename = name.into();
+            a.albums = album.map(|s| vec![s.to_string()]).unwrap_or_default();
+            Item { asset: a, selected: true, status: crate::transfer::Status::Waiting, sha1: sha1.map(String::from), sent_as: None }
+        };
+        let mut items = vec![
+            item("IMG_1.jpg", Some("Beach"), Some("abc")),
+            item("IMG_1.jpg", None, Some("def")),
+            item("IMG_2.jpg", None, None),
+            item("IMG_3.jpg", Some("Beach"), None),
+        ];
+        // Syncher is listed first, then the album folders by name.
+        dest.check(&mut items).unwrap();
+        h.join().unwrap();
+        let states: Vec<bool> = items.iter().map(|i| i.status == crate::transfer::Status::AlreadyThere).collect();
+        assert_eq!(states, vec![true, false, true, false]);
     }
 }

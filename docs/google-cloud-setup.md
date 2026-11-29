@@ -1,6 +1,6 @@
 # Your own Google sign-in for Gallery Syncher
 
-Gallery Syncher sends photos to Google Photos and reads Takeout archives from Google Drive. Google lets an app do
+Gallery Syncher sends photos to Google Photos and Google Drive and reads Takeout archives from Google Drive. Google lets an app do
 that only through an **OAuth client**: a small record in a Google Cloud project that says "this app may ask you
 for these permissions". The app ships no client of its own (SPECIFICATION 3.5), so each person makes one, once.
 It is free and needs no billing account. It takes about ten minutes.
@@ -56,10 +56,10 @@ You don't need the free trial or billing: dismiss the "Start free" banner.
 ## 4. The permissions (scopes)
 
 1. https://console.cloud.google.com/auth/scopes → **Add or remove scopes**.
-2. Under **Manually add scopes**, paste these three (one line, separated by commas), then **Add to table**:
+2. Under **Manually add scopes**, paste these four (one line, separated by commas), then **Add to table**:
 
    ```
-   https://www.googleapis.com/auth/photoslibrary.appendonly,https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata,https://www.googleapis.com/auth/drive.readonly
+   https://www.googleapis.com/auth/photoslibrary.appendonly,https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata,https://www.googleapis.com/auth/drive.readonly,https://www.googleapis.com/auth/drive.file
    ```
 
    | Scope | What it lets the app do |
@@ -67,8 +67,9 @@ You don't need the free trial or billing: dismiss the "Start free" banner.
    | `photoslibrary.appendonly` | Add photos and videos to your Google Photos, and make albums |
    | `photoslibrary.readonly.appcreateddata` | See only what the app itself added (to skip what it already sent) |
    | `drive.readonly` | Read your Takeout archives from Google Drive |
+   | `drive.file` | Save files in its own Syncher folder in Google Drive, and change only what it made |
 
-3. Make sure all three are ticked, click **Update**, then **Save**.
+3. Make sure all four are ticked, click **Update**, then **Save**.
 
 ## 5. Add yourself as a test user
 
