@@ -85,4 +85,6 @@ findings fnd_1–17).
   or the call fails as if GNOME weren't there.
 - A new field in the vault's `Secrets` is lost if an older build of the app is open: it reads the vault without the
   field and drops it on its next save. Have Herbert quit the app before a newer CLI writes the vault, then install.
+- The Mac's check.sh never compiles `cfg(windows)`/`cfg(target_os = "linux")` code (e.g. `core/tests/live_routes.rs`): when a
+  shared function's signature changes, grep every caller in core/ and app/, src and tests.
 - Inter off the Mac must be the variable font: a static Regular file silently draws every "semibold" as regular.
