@@ -461,6 +461,11 @@ impl Source for TakeoutSource {
                     }
                     continue;
                 }
+                // An unpacked Takeout's files show their own date; archive entries keep the JSON's.
+                let inside_date = match &m.at {
+                    At::File(p) => crate::media_date::read(p),
+                    _ => None,
+                };
                 let origin = match &m.at {
                     At::File(p) => Origin::File(p.clone()),
                     At::Zip(a, e) | At::Tar(a, e) => Origin::Archive(a.clone(), e.clone()),
@@ -480,6 +485,7 @@ impl Source for TakeoutSource {
                     sidecar: None,
                     live_video: None,
                     is_live_video: false,
+                    inside_date,
                     duration_ms: None,
                     archived: false,
                 };

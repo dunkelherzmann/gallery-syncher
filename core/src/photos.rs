@@ -108,6 +108,7 @@ pub fn records(found: &[Found], edited_originals: bool) -> Vec<Asset> {
             sidecar: None,
             live_video: None,
             is_live_video: false,
+            inside_date: None,
             duration_ms: if kind == Kind::Video { f.duration_ms } else { None },
             archived: false,
         };

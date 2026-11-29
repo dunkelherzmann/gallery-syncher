@@ -28,6 +28,14 @@ const RETRY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::R
 const FIND: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::F);
 const SELECT_ALL: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::A);
 const CLEAR: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::K);
+/// Sort the list by a column: ⌃⌥⌘1–4 as Finder's Sort By, Ctrl+Alt+1–4 off the Mac.
+const SORT_MODS: Modifiers = Modifiers { ctrl: true, alt: true, ..Modifiers::COMMAND };
+const SORT_KEYS: [KeyboardShortcut; 4] = [
+    KeyboardShortcut::new(SORT_MODS, Key::Num1),
+    KeyboardShortcut::new(SORT_MODS, Key::Num2),
+    KeyboardShortcut::new(SORT_MODS, Key::Num3),
+    KeyboardShortcut::new(SORT_MODS, Key::Num4),
+];
 /// Clear's hover text, on the button and in the menu.
 const CLEAR_HOVER: &str = "Empty the list and forget the source, to start again. No files are touched.";
 const DESELECT_ALL: KeyboardShortcut = KeyboardShortcut::new(Modifiers { shift: true, ..Modifiers::COMMAND }, Key::A);
@@ -145,11 +153,41 @@ pub struct Settings {
     pub edited_originals: bool,
     /// To Google Photos: one album for everything; none means albums named as at the source.
     pub google_album: Option<String>,
+    /// The list's order; none keeps the source's order.
+    pub sort: Option<Sort>,
+}
+
+/// A column the list can be sorted by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SortColumn {
+    Name,
+    Size,
+    State,
+    Date,
+}
+
+impl SortColumn {
+    pub const ALL: [SortColumn; 4] = [SortColumn::Name, SortColumn::Size, SortColumn::State, SortColumn::Date];
+    fn label(self) -> &'static str {
+        match self {
+            SortColumn::Name => "Name",
+            SortColumn::Size => "Size",
+            SortColumn::State => "State",
+            SortColumn::Date => "Date",
+        }
+    }
+}
+
+/// The list's order: a column, A to Z (smallest, oldest first) or the other way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sort {
+    pub column: SortColumn,
+    pub descending: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { keep_on_top: false, appearance: Appearance::System, from: SourceKind::Folder, to: DestKind::Immich, from_folder: None, from_items: Vec::new(), to_folder: None, takeout: Vec::new(), apple_export: Vec::new(), edited_originals: false, google_album: None }
+        Settings { keep_on_top: false, appearance: Appearance::System, from: SourceKind::Folder, to: DestKind::Immich, from_folder: None, from_items: Vec::new(), to_folder: None, takeout: Vec::new(), apple_export: Vec::new(), edited_originals: false, google_album: None, sort: None }
     }
 }
 
@@ -309,6 +347,8 @@ pub enum Command {
     About,
     Quit,
     Appear(Appearance),
+    /// Sort by this column; again on the same column turns the order round.
+    SortBy(SortColumn),
 }
 
 /// Where a scan or transfer stands.
@@ -490,6 +530,7 @@ impl AppState {
             let typing = ctx.egui_wants_keyboard_input();
             ctx.input_mut(|input| {
                 let mut keys = vec![(PAUSE, Command::PauseResume), (RETRY, Command::RetryFailed), (FIND, Command::Find), (KEEP_ON_TOP, Command::KeepOnTop), (SETTINGS, Command::Settings), (HELP, Command::Help), (OPEN, Command::ChooseSource), (OPEN_DEST, Command::ChooseDestination), (DESELECT_ALL, Command::DeselectAll), (CLEAR, Command::Clear)];
+                keys.extend(SORT_KEYS.into_iter().zip(SortColumn::ALL).map(|(k, c)| (k, Command::SortBy(c))));
                 if !typing {
                     keys.extend([(START, Command::Start), (CANCEL, Command::Cancel), (SELECT_ALL, Command::SelectAll)]);
                 }
@@ -780,6 +821,11 @@ impl AppState {
                 }
             }
             Command::Start => self.start(),
+            Command::SortBy(column) => {
+                let descending = self.settings.sort.is_some_and(|s| s.column == column && !s.descending);
+                self.settings.sort = Some(Sort { column, descending });
+                self.save_settings();
+            }
             Command::PauseResume => {
                 if let (true, Some(w)) = (self.running(), &self.work) {
                     let p = !w.job.paused.load(Ordering::Relaxed);
@@ -1367,6 +1413,17 @@ impl AppState {
                 if ui.add(b).on_hover_text("Keep this window above other windows.").clicked() {
                     *command = Some(Command::KeepOnTop);
                 }
+                ui.menu_button("Sort By", |ui| {
+                    ui.set_min_width(190.0);
+                    for (c, k) in SortColumn::ALL.into_iter().zip(SORT_KEYS) {
+                        let on = self.settings.sort.is_some_and(|s| s.column == c);
+                        let b = Button::new(c.label()).selected(on).shortcut_text(key(ui, &k));
+                        if ui.add(b).on_hover_text(sort_hover(c)).clicked() {
+                            *command = Some(Command::SortBy(c));
+                            ui.close();
+                        }
+                    }
+                });
             });
             ui.separator();
             item(ui, command, Command::BackUp, true, "Back Up App Data…", "", "Save the saved servers (still locked) and the record of past transfers to one file.");
@@ -1676,6 +1733,7 @@ impl AppState {
         let outer = ui.available_rect_before_wrap();
         ui.painter().rect(outer, 6.0, palette.content, Stroke::new(1.0, palette.separator), egui::StrokeKind::Inside);
         let state_width = (outer.width() * 0.33).clamp(240.0, 420.0);
+        let date_width = 150.0;
         let size_width = 90.0;
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(outer.shrink(1.0)));
         let ui = &mut child;
@@ -1684,11 +1742,34 @@ impl AppState {
         let weak = palette.secondary;
         let font = theme::bold(12.5);
         let name_x = head.left() + 62.0;
-        let state_x = head.right() - state_width;
+        let date_x = head.right() - date_width;
+        let state_x = date_x - state_width;
         let size_right = state_x - 24.0;
-        ui.painter().text(pos2(name_x, head.center().y), Align2::LEFT_CENTER, "Name", font.clone(), weak);
-        ui.painter().text(pos2(size_right, head.center().y), Align2::RIGHT_CENTER, "Size", font.clone(), weak);
-        ui.painter().text(pos2(state_x, head.center().y), Align2::LEFT_CENTER, "State", font, weak);
+        // Each heading sorts by its column; the sorted one is darker, with a triangle pointing the way it runs.
+        for (column, x, align) in [(SortColumn::Name, name_x, Align2::LEFT_CENTER), (SortColumn::Size, size_right, Align2::RIGHT_CENTER), (SortColumn::State, state_x, Align2::LEFT_CENTER), (SortColumn::Date, date_x, Align2::LEFT_CENTER)] {
+            let sorted = self.settings.sort.filter(|s| s.column == column);
+            let colour = if sorted.is_some() { ui.visuals().strong_text_color() } else { weak };
+            let galley = ui.painter().layout_no_wrap(column.label().into(), font.clone(), colour);
+            let text_rect = align.anchor_size(pos2(x, head.center().y), galley.size());
+            let hit = text_rect.expand2(vec2(6.0, 4.0)).union(egui::Rect::from_min_size(text_rect.right_top(), vec2(18.0, text_rect.height())));
+            let response = ui.interact(hit, ui.scope_id().with(("sort", column.label())), Sense::click());
+            if response.hovered() && self.dialog == Dialog::None {
+                ui.painter().rect_filled(hit, 4.0, palette.hover);
+            }
+            ui.painter().galley(text_rect.min, galley, colour);
+            if let Some(s) = sorted {
+                let c = pos2(text_rect.right() + 9.0, head.center().y);
+                let (tip, base) = if s.descending { (3.0, -2.5) } else { (-3.0, 2.5) };
+                let points = vec![pos2(c.x - 4.0, c.y + base), pos2(c.x + 4.0, c.y + base), pos2(c.x, c.y + tip)];
+                ui.painter().add(egui::Shape::convex_polygon(points, colour, Stroke::NONE));
+            }
+            let label = format!("Sort by {}", column.label());
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, sorted.is_some(), &label));
+            let hover = format!("{} ({})", sort_hover(column), keys(ui, &SORT_KEYS[column as usize]));
+            if response.on_hover_text(hover).clicked() {
+                *command = Some(Command::SortBy(column));
+            }
+        }
         ui.painter().hline(head.x_range(), head.bottom(), Stroke::new(1.0, palette.separator));
         let _ = size_width;
 
@@ -1698,14 +1779,19 @@ impl AppState {
         };
         let job = work.job.clone();
         let find = self.find.to_lowercase();
+        let by_name = self.settings.from == SourceKind::Folder;
         let rows: Vec<usize> = {
             let items = job.items.lock().unwrap();
-            items
+            let mut rows: Vec<usize> = items
                 .iter()
                 .enumerate()
                 .filter(|(_, i)| self.filter.keeps(&i.status) && (find.is_empty() || i.asset.relative.to_lowercase().contains(&find)))
                 .map(|(n, _)| n)
-                .collect()
+                .collect();
+            if let Some(sort) = self.settings.sort {
+                sort_rows(&mut rows, &items, sort, by_name);
+            }
+            rows
         };
         if rows.is_empty() {
             let why = match &self.phase {
@@ -1743,7 +1829,7 @@ impl AppState {
                 let max_name = (size_right - 70.0 - name_x).max(40.0);
                 // A folder's rows show the name (the path is in the hover text); other sources' rows show the
                 // album or Takeout folder too, as in their mockups.
-                let shown = if self.settings.from == SourceKind::Folder { &item.asset.filename } else { &item.asset.relative };
+                let shown = if by_name { &item.asset.filename } else { &item.asset.relative };
                 let name = ui.painter().layout(shown.clone(), name_font.clone(), text, max_name);
                 let name_galley = elide(ui, shown, name_font, text, max_name, name);
                 ui.painter().galley(pos2(name_x, cy - name_galley.size().y / 2.0), name_galley, text);
@@ -1764,7 +1850,9 @@ impl AppState {
                         ui.painter().galley(pos2(state_x, cy - g.size().y / 2.0), g, colour);
                     }
                 }
-                let label = format!("{}, {}, {}", item.asset.filename, size(item.asset.size), state_words(&item.status, text, text).0);
+                let date = shown_date(&item.asset);
+                ui.painter().text(pos2(date_x, cy), Align2::LEFT_CENTER, &date, FontId::proportional(13.5), palette.secondary);
+                let label = format!("{}, {}, {}, {}", item.asset.filename, size(item.asset.size), state_words(&item.status, text, text).0, date);
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
                 // egui stops clicks behind a sheet but not the hover text of hover-only items.
                 if self.dialog == Dialog::None {
@@ -2545,6 +2633,49 @@ pub fn host(url: &str) -> String {
     let u = normalise_url(url);
     let rest = u.split_once("://").map(|(_, r)| r).unwrap_or(&u);
     rest.split(['/', ':']).next().unwrap_or(rest).to_string()
+}
+
+fn sort_hover(c: SortColumn) -> &'static str {
+    match c {
+        SortColumn::Name => "Sort by name, A to Z; click again for Z to A.",
+        SortColumn::Size => "Sort by size, smallest first; click again for largest first.",
+        SortColumn::State => "Sort by state: waiting, active, done, already there, failed; click again to turn it round.",
+        SortColumn::Date => "Sort by the date inside each file, oldest first; click again for newest first.",
+    }
+}
+
+/// The Date column: the date inside the file, else the one the source knows, else the file's modified time.
+fn shown_date(a: &gs_core::asset::Asset) -> String {
+    a.shown_date().format("%-d %b %Y %H:%M").to_string()
+}
+
+/// Orders the list's rows (indexes into `items`) by a column; equal rows keep the source's order.
+fn sort_rows(rows: &mut [usize], items: &[transfer::Item], sort: Sort, by_name: bool) {
+    let rank = |s: &Status| match s {
+        Status::Waiting => 0,
+        Status::Active(..) => 1,
+        Status::Done => 2,
+        Status::AlreadyThere => 3,
+        Status::Failed(_) => 4,
+    };
+    let name = |n: usize| {
+        let a = &items[n].asset;
+        if by_name { a.filename.to_lowercase() } else { a.relative.to_lowercase() }
+    };
+    // Stable: equal rows keep the source's order either way round. Each key is worked out once per row.
+    fn by<K: Ord>(rows: &mut [usize], descending: bool, key: impl Fn(usize) -> K) {
+        if descending {
+            rows.sort_by_cached_key(|&n| std::cmp::Reverse(key(n)));
+        } else {
+            rows.sort_by_cached_key(|&n| key(n));
+        }
+    }
+    match sort.column {
+        SortColumn::Name => by(rows, sort.descending, name),
+        SortColumn::Size => by(rows, sort.descending, |n| items[n].asset.size),
+        SortColumn::State => by(rows, sort.descending, |n| rank(&items[n].status)),
+        SortColumn::Date => by(rows, sort.descending, |n| items[n].asset.shown_date()),
+    }
 }
 
 fn state_words(s: &Status, text: Color32, weak: Color32) -> (String, Color32) {

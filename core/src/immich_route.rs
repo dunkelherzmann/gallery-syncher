@@ -94,6 +94,7 @@ impl Source for ImmichSource {
                         sidecar: None,
                         live_video: None,
                         is_live_video: true,
+                        inside_date: None,
                         duration_ms: None,
                         archived: false,
                     });

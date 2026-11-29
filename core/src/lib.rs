@@ -9,6 +9,7 @@ pub mod icloud_folder;
 pub mod immich;
 pub mod immich_route;
 pub mod local_ai;
+pub mod media_date;
 pub mod photos;
 pub mod route;
 pub mod state;

@@ -29,6 +29,7 @@ fn upload(server: &Server, dir: &std::path::Path, name: &str, when: chrono::Date
         sidecar: None,
         live_video: None,
         is_live_video: false,
+        inside_date: None,
         duration_ms: None,
         archived: false,
     };

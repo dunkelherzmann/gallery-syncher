@@ -343,6 +343,7 @@ mod tests {
                 sidecar: None,
                 live_video,
                 is_live_video: false,
+                inside_date: None,
                 duration_ms: None,
                 archived: false,
             },

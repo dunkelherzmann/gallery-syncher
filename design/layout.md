@@ -55,7 +55,9 @@ beside each PNG). Markers on the pictures match the rows of `references.md`.
    Failed, each with its count; Active counts hashing and uploading) · 🔍 Find · Select All · Deselect All ·
    Retry Failed. The list holds every file found, so All = Photos + Videos.
 7. **Transfer list** (fills the window): tick box · state icon · Name · Size · State (bar and % while uploading;
-   the short reason when failed). Grey row = the row under the pointer; its hover text gives the path, the date
+   the short reason when failed) · Date ("3 Aug 2019 10:20": the date inside the file, else the source's, else
+   the file's). Each heading sorts by its column: the sorted one darker with a small triangle (up A to Z, down Z to
+   A), a second click turns it round. Grey row = the row under the pointer; its hover text gives the path, the date
    taken and the full server message. Empty: "Choose a source, or drop files or folders here" with Choose….
 8. **Footer:** overall bar, "N of M" (or "Paused · N of M", "Ready · M to transfer", "Nothing to transfer yet",
    "Reading archive 2 of 3" while a source is read), speed and time left · Start (the default button when ready, dimmed while running or with nothing to transfer) ·
@@ -66,7 +68,7 @@ beside each PNG). Markers on the pictures match the rows of `references.md`.
 ## ☰ menu
 
 Servers… · Google Account… · Settings… (⌘,) · — · Transfer ▸ (Start ↩, Pause/Resume ⌥⌘P, Cancel esc, Clear ⌘K, — ,
-Retry Failed ⌘R) · Edit ▸ (Find ⌘F, Select All ⌘A, Deselect All ⇧⌘A) · View ▸ (Keep on Top ⌥⌘T) · — ·
+Retry Failed ⌘R) · Edit ▸ (Find ⌘F, Select All ⌘A, Deselect All ⇧⌘A) · View ▸ (Keep on Top ⌥⌘T, Sort By ▸ Name ⌃⌥⌘1 · Size ⌃⌥⌘2 · State ⌃⌥⌘3 · Date ⌃⌥⌘4) · — ·
 Back Up App Data… · Restore App Data… · — · Gallery Syncher Help (⌘?) · About Gallery Syncher · — ·
 Quit Gallery Syncher (⌘Q; Linux "Quit" Ctrl+Q, Windows "Exit" with no key of ours: Alt+F4 is the system's)
 
@@ -189,6 +191,10 @@ centred).
 | Pause / Resume | Let the files in progress finish, then wait. / Carry on. | ⌥⌘P |
 | Start | Transfer the ticked files. | ↩ |
 | Clear | Empty the list and forget the source, to start again. No files are touched. | ⌘K |
+| Name heading | Sort by name, A to Z; click again for Z to A. | ⌃⌥⌘1 (Ctrl+Alt+1) |
+| Size heading | Sort by size, smallest first; click again for largest first. | ⌃⌥⌘2 (Ctrl+Alt+2) |
+| State heading | Sort by state: waiting, active, done, already there, failed; click again to turn it round. | ⌃⌥⌘3 (Ctrl+Alt+3) |
+| Date heading | Sort by the date inside each file, oldest first; click again for newest first. | ⌃⌥⌘4 (Ctrl+Alt+4) |
 | Sign In: Trust certificate | Accept this server's own certificate. Its fingerprint is shown here. | — |
 | Sign In: Cancel / Sign In | Close without saving. / Check the password and save this server. | esc / ↩ |
 | Unlock: Administrator Password | The password you chose to lock the saved servers. | — |

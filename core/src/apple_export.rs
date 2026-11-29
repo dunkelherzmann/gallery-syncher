@@ -277,6 +277,10 @@ impl Source for AppleExportSource {
                 sidecar: None,
                 live_video: None,
                 is_live_video: false,
+                inside_date: match &e.origin {
+                    Origin::File(p) => crate::media_date::read(p),
+                    _ => None,
+                },
                 duration_ms: None,
                 archived: d.hidden,
             });

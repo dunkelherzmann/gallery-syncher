@@ -84,9 +84,13 @@ fn file_asset(path: PathBuf, relative: String, types: &MediaTypes) -> Result<Opt
         sidecar: sidecar.clone(),
         live_video: None,
         is_live_video: false,
+        inside_date: None,
         duration_ms: None,
         archived: false,
     };
+    if let Origin::File(p) = &a.origin {
+        a.inside_date = crate::media_date::read(p);
+    }
     if let Some(s) = sidecar.and_then(|s| std::fs::read_to_string(s).ok()) {
         xmp::read_into(&s, &mut a);
     }

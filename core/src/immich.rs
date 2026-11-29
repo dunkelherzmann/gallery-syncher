@@ -514,6 +514,7 @@ impl RemoteAsset {
             sidecar: None,
             live_video: None,
             is_live_video: self.hidden && self.kind == Kind::Video,
+            inside_date: None,
             duration_ms: None,
             archived: self.archived,
         }

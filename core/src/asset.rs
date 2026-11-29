@@ -46,6 +46,10 @@ pub struct Asset {
     pub modified: DateTime<Utc>,
     /// The capture date, when the source knows it apart from the file.
     pub taken: Option<DateTime<Utc>>,
+    /// The date written inside the file (EXIF, a movie header), as media_date reads it: shown in the list, never
+    /// sent as metadata (the file already carries it).
+    #[serde(default)]
+    pub inside_date: Option<chrono::NaiveDateTime>,
     pub location: Option<Location>,
     pub description: Option<String>,
     pub favorite: bool,
@@ -68,6 +72,12 @@ impl Asset {
     /// The capture date if known, else the modified time: what goes into Immich's `fileCreatedAt`.
     pub fn created(&self) -> DateTime<Utc> {
         self.taken.unwrap_or(self.modified)
+    }
+
+    /// The date the list shows: the one inside the file, else the capture date the source knows, else the
+    /// modified time; in this computer's time zone (an inside date is the camera's own clock).
+    pub fn shown_date(&self) -> chrono::NaiveDateTime {
+        self.inside_date.unwrap_or_else(|| self.created().with_timezone(&chrono::Local).naive_local())
     }
 
     /// True when anything beyond the bytes needs writing alongside the file (a sidecar).

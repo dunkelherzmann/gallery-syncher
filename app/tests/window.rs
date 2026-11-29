@@ -194,8 +194,34 @@ fn type_into(h: &mut H<'_>, role: egui::Role, label: &str, text: &str) {
 }
 
 /// A copy of the fixture JPEG with its own random tail, so no server has seen it.
+/// Writes a file dated 3 Aug 2019 10:20:30 UTC, so the list's Date column is the same every run.
+fn put(p: &Path, bytes: &[u8]) {
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, bytes).unwrap();
+    let when = std::time::UNIX_EPOCH + Duration::from_secs(1_564_827_630);
+    std::fs::File::options().write(true).open(p).unwrap().set_modified(when).unwrap();
+}
+
+/// The sample photo with EXIF's DateTimeOriginal 3 Aug 2019 10:20:30 put in (an APP1 segment after the start mark),
+/// and a few random bytes at the end so each copy is a file of its own.
 fn jpeg(dir: &Path, name: &str) -> PathBuf {
-    let mut bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/sample.jpg")).unwrap();
+    let sample = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/sample.jpg")).unwrap();
+    // A big-endian TIFF with one IFD entry: DateTimeOriginal, 20 ASCII bytes at offset 26.
+    let mut tiff = b"MM\0*".to_vec();
+    tiff.extend(8u32.to_be_bytes());
+    tiff.extend(1u16.to_be_bytes());
+    tiff.extend(0x9003u16.to_be_bytes());
+    tiff.extend(2u16.to_be_bytes());
+    tiff.extend(20u32.to_be_bytes());
+    tiff.extend(26u32.to_be_bytes());
+    tiff.extend(0u32.to_be_bytes());
+    tiff.extend(b"2019:08:03 10:20:30\0");
+    let mut bytes = sample[..2].to_vec();
+    bytes.extend([0xFF, 0xE1]);
+    bytes.extend(((tiff.len() + 8) as u16).to_be_bytes());
+    bytes.extend(b"Exif\0\0");
+    bytes.extend(tiff);
+    bytes.extend(&sample[2..]);
     let mut extra = [0u8; 16];
     getrandom::fill(&mut extra).unwrap();
     bytes.extend_from_slice(&extra);
@@ -257,7 +283,7 @@ fn a_folder_goes_to_another_folder_through_the_window() {
         let src = d.join("Family");
         jpeg(&src.join("2019"), "IMG_3998.JPG");
         jpeg(&src, "IMG_4019.JPG");
-        std::fs::write(src.join("IMG_4021.MOV"), b"not really a movie").unwrap();
+        put(&src.join("IMG_4021.MOV"), b"not really a movie");
         let out = d.join("Copy");
         let (s2, o2) = (src.clone(), out.clone());
         let mut h = window(theme, d.join("data"), move |s| {
@@ -286,7 +312,7 @@ fn a_folder_goes_to_another_folder_through_the_window() {
         shows(&h, "Done 3");
         assert!(out.join("2019/IMG_3998.JPG").is_file() && out.join("IMG_4019.JPG").is_file() && out.join("IMG_4021.MOV").is_file());
         // The path is in the row's hover text, the name in the list.
-        hover_row(&mut h, "IMG_3998.JPG, 1.2 KB");
+        hover_row(&mut h, "IMG_3998.JPG, 1.3 KB");
         picture(&mut h, &format!("finished-{mode}"));
         // Find narrows the list.
         st_mut(&mut h).find = "4019".into();
@@ -444,6 +470,7 @@ fn asset(name: &str, dir: &str, kind: Kind, size: u64) -> Asset {
         sidecar: None,
         live_video: None,
         is_live_video: false,
+        inside_date: Some(when.naive_utc()),
         duration_ms: None,
         archived: false,
     }
@@ -992,7 +1019,7 @@ fn windows_from_list_and_icloud_not_set_up() {
         let d = folder(&format!("icloud-missing-{mode}"));
         let src = d.join("Pictures");
         std::fs::create_dir_all(&src).unwrap();
-        std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/sample.jpg"), src.join("IMG_0001.jpg")).unwrap();
+        put(&src.join("IMG_0001.jpg"), &std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/sample.jpg")).unwrap());
         let mut h = window(theme, d.join("data"), move |s| {
             s.icloud_check = || gs_core::icloud_folder::check(Path::new(r"C:\Users\me\Pictures\iCloud Photos\Photos"));
             s.settings.from_folder = Some(src.clone());
@@ -1226,9 +1253,9 @@ fn files_and_folders_dropped_on_the_list_become_the_source_and_transfer() {
         let loose = d.join("Loose");
         let one = jpeg(&loose, "IMG_5002.JPG");
         let movie = loose.join("IMG_5003.MOV");
-        std::fs::write(&movie, b"not really a movie").unwrap();
+        put(&movie, b"not really a movie");
         let notes = loose.join("notes.txt");
-        std::fs::write(&notes, b"not a photo").unwrap();
+        put(&notes, b"not a photo");
         let out = d.join("Copy");
         let o2 = out.clone();
         // Google Takeout was the source: photos dropped on the list are no Takeout, so they become the source.
@@ -1298,8 +1325,8 @@ fn resting_on_a_row_shows_a_preview_of_the_photo_or_video() {
         let d = folder(&format!("preview-{mode}"));
         let src = d.join("Family");
         jpeg(&src, "IMG_5001.JPG");
-        std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/sample.mp4"), src.join("VID_5002.mp4")).unwrap();
-        std::fs::write(src.join("IMG_5003.JPG"), b"not really a photo").unwrap();
+        put(&src.join("VID_5002.mp4"), &std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/sample.mp4")).unwrap());
+        put(&src.join("IMG_5003.JPG"), b"not really a photo");
         let s2 = src.clone();
         let o2 = d.join("Copy");
         let mut h = window(theme, d.join("data"), move |s| {
@@ -1310,7 +1337,7 @@ fn resting_on_a_row_shows_a_preview_of_the_photo_or_video() {
         });
         wait(&mut h, "the scan", |s| s.phase == Phase::Ready);
         // A photo: its picture beside the path.
-        hover_row(&mut h, "IMG_5001.JPG, 1.2 KB");
+        hover_row(&mut h, "IMG_5001.JPG, 1.3 KB");
         shows(&h, "Preview of IMG_5001.JPG");
         picture(&mut h, &format!("preview-photo-{mode}"));
         // A video: its frame from the system's own decoder, with a play mark and its length (known here as a
@@ -1363,6 +1390,93 @@ fn clear_empties_the_list_and_the_buttons_read_start_pause_clear_cancel() {
         assert!(st(&h).settings.to_folder.is_some(), "the destination stays");
         away(&mut h);
         picture(&mut h, &format!("cleared-{mode}"));
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
+}
+
+/// The list's Date column shows the date inside each file, and each heading sorts by its column: a first click
+/// A to Z (smallest, first state, oldest), a second the other way; ☰ → View → Sort By and its shortcuts do the same,
+/// and the order is remembered.
+#[test]
+fn the_list_shows_each_files_date_and_sorts_by_any_column() {
+    use gallery_syncher::ui::{Sort, SortColumn};
+    let mut results = egui_kittest::SnapshotResults::default();
+    for (theme, mode) in THEMES {
+        let d = folder(&format!("sort-{mode}"));
+        let src = d.join("Family");
+        // The JPEG carries its own date; the others are dated by their files.
+        jpeg(&src, "b-photo.JPG");
+        put(&src.join("C-movie.mp4"), b"not really a movie");
+        put(&src.join("a-photo.png"), b"not really a picture");
+        let later = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        std::fs::File::options().write(true).open(src.join("C-movie.mp4")).unwrap().set_modified(later).unwrap();
+        let s2 = src.clone();
+        let mut h = window(theme, d.join("data"), move |s| {
+            s.settings.from_folder = Some(s2.clone());
+            s.settings.to = DestKind::Folder;
+            s.settings.to_folder = Some(home().join("Sorted"));
+        });
+        wait(&mut h, "the scan", |s| s.phase == Phase::Ready);
+        let order = |h: &H<'_>| -> Vec<String> {
+            h.query_all_by_role(egui::accesskit::Role::Label).filter_map(|n| n.accesskit_node().value()).filter(|l| l.contains(", ") && ["a-", "b-", "C-"].iter().any(|p| l.starts_with(p))).map(|l| l.split(',').next().unwrap().to_string()).collect()
+        };
+        // The scan's own order first: by name as the folder lists it.
+        assert_eq!(order(&h), ["C-movie.mp4", "a-photo.png", "b-photo.JPG"]);
+        // The JPEG's row reads its EXIF date, not its file's.
+        let row = h.get_by_label_contains("b-photo.JPG, ").accesskit_node().value().unwrap();
+        assert!(row.ends_with(", Waiting, 3 Aug 2019 10:20"), "{row}");
+        let click = |h: &mut H<'_>, c: &str| {
+            h.get_by_label(&format!("Sort by {c}")).click();
+            h.run_ok();
+        };
+        click(&mut h, "Name");
+        assert_eq!(order(&h), ["a-photo.png", "b-photo.JPG", "C-movie.mp4"], "A to Z, whatever the case");
+        click(&mut h, "Name");
+        assert_eq!(order(&h), ["C-movie.mp4", "b-photo.JPG", "a-photo.png"], "Z to A");
+        click(&mut h, "Size");
+        assert_eq!(order(&h)[2], "b-photo.JPG", "the real photo is the largest");
+        click(&mut h, "Date");
+        assert_eq!(order(&h)[2], "C-movie.mp4", "newest last");
+        click(&mut h, "Date");
+        assert_eq!(order(&h)[0], "C-movie.mp4", "newest first");
+        assert_eq!(st(&h).settings.sort, Some(Sort { column: SortColumn::Date, descending: true }));
+        {
+            let job = st(&h).work.as_ref().unwrap().job.clone();
+            let mut items = job.items.lock().unwrap();
+            let n = items.iter().position(|i| i.asset.filename == "a-photo.png").unwrap();
+            items[n].status = Status::Failed("The folder is read-only.".into());
+            let n = items.iter().position(|i| i.asset.filename == "b-photo.JPG").unwrap();
+            items[n].status = Status::Done;
+        }
+        click(&mut h, "State");
+        assert_eq!(order(&h), ["C-movie.mp4", "b-photo.JPG", "a-photo.png"], "waiting, done, failed");
+        // The shortcut sorts by name (⌃⌥⌘1, Ctrl+Alt+1 elsewhere).
+        let mods = egui::Modifiers { ctrl: true, alt: true, ..egui::Modifiers::COMMAND };
+        h.key_press_modifiers(mods, egui::Key::Num1);
+        h.run_ok();
+        assert_eq!(st(&h).settings.sort, Some(Sort { column: SortColumn::Name, descending: false }));
+        assert_eq!(order(&h), ["a-photo.png", "b-photo.JPG", "C-movie.mp4"]);
+        click(&mut h, "Date");
+        hover(&mut h, "Sort by Date");
+        picture(&mut h, &format!("sorted-by-date-{mode}"));
+        click(&mut h, "Date");
+        away(&mut h);
+        picture(&mut h, &format!("sorted-newest-first-{mode}"));
+        // ☰ → View → Sort By, Date marked.
+        h.get_by_label("Main Menu").click();
+        h.run_ok();
+        h.get_by_label_contains("View").hover();
+        h.run_ok();
+        h.get_by_label("Sort By").hover();
+        h.run_steps(20);
+        picture(&mut h, &format!("sort-by-menu-{mode}"));
+        assert!(h.query_all_by_label_contains("Date").count() > 1, "Sort By's items are shown");
+        h.key_press(egui::Key::Escape);
+        h.run_ok();
+        // Remembered for the next run.
+        let saved = std::fs::read_to_string(d.join("data").join("settings.json")).unwrap();
+        assert!(saved.contains("\"Date\""), "{saved}");
         results.extend_harness(&mut h);
     }
     results.unwrap();
