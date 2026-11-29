@@ -41,7 +41,7 @@
   - [x] Mac
   - [x] Linux
   - [x] Windows
-- [ ] 2026-11-29: Google Photos in the window's To list ("I don't see a way to send pictures to Google in the target options"). Built and installed as 0.1.81–0.1.83: Google Photos in the To list with its album pop-up and favourites notice, the routes, and the commands google-login, google-logout, immich-to-google, photos-to-google and transfer --to google. Sign-in is on the command line until the Google Account sheet (mockups passed by the Designer, awaiting Herbert's approval) is built; then tick.
+- [ ] 2026-11-29: Google Photos in the window's To list ("I don't see a way to send pictures to Google in the target options"). Built and installed as 0.1.81–0.1.83: Google Photos in the To list with its album pop-up and favourites notice, the routes, and the commands google-login, google-logout, immich-to-google, photos-to-google and transfer --to google. The Google Account sheet (approved mockups) is built on the Mac: ☰ → Google Account… and the notice line's Sign In… import the client, sign in in the browser (Copy Link, Cancel), sign out with the token revoked at Google, show the Testing end date and an ended sign-in; Setup Guide opens the guide in the browser. Tick once installed and the Linux and Windows pictures are drawn.
   - [ ] Mac
   - [ ] Linux
   - [ ] Windows

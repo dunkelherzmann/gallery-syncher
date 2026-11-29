@@ -44,6 +44,10 @@ findings fnd_1–17).
   Desktop client "Gallery Syncher". Its JSON is `~/Downloads/Oauth - Gallery Syncher.json`: never in the repo;
   `gallery-syncher google-client <file>` puts it in the vault (steps for anyone: `docs/google-cloud-setup.md`,
   helper `scripts/google-cloud-setup.sh`/`.ps1`; Google has no API for the consent screen or Desktop clients).
+- Google Account sheet (`ui.rs` `Dialog::GoogleAccount`, `guide.rs` for Setup Guide): its saves go through
+  `DataDir::save_google` (reads the vault from disk, touches only the Google fields). Window tests run every Google
+  call against a stand-in started in `home()` (`GALLERY_SYNCHER_GOOGLE_URL`, `GALLERY_SYNCHER_NO_BROWSER`); a click
+  that copies is checked with `h.step()`, as `run_ok` keeps only the last frame's output.
 - Next: PhotoKit (iCloud) both ways, Takeout from Drive, Google Photos upload, the other pairs, `.app` install.
 
 ## Linux (from branch `linux-port`, merged into `prototype`)

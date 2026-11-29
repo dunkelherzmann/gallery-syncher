@@ -154,6 +154,19 @@ A source and destination that are the same place (Immich to Immich, Google to Go
 - The user creates their own free Google Cloud project and OAuth client once, following the app's step-by-step
   guide; the app never ships a shared client id. Sign-in uses the system browser with PKCE and a loopback address.
   The refresh token goes into the app's vault.
+- The window's **Google Account…** sheet (☰, or Sign In… on the notice line when To = Google Photos has no
+  sign-in) holds both steps, one Google account per app: Import Client File… (or the `.json` dropped on the sheet;
+  a file that isn't a Desktop client is explained under the client box and nothing changes), which shows the project
+  and the client ID shortened in the middle, never the secret; then Sign In with Google…, which opens Google's page
+  in the browser and waits, with Copy Link (the address, for when no browser opened) and Cancel. Signed in, it says
+  what the app may do and offers Sign Out, which forgets the sign-in and revokes it at Google; nothing in Google
+  Photos or Drive is touched. When Google's token answer says the sign-in ends (`refresh_token_expires_in`, a
+  client in Testing: 7 days), the end date is kept and the sheet says when, and that publishing the client stops it.
+  When Google refuses the refresh token, the sheet says the sign-in has ended and offers Sign In with Google… again.
+  Importing a different client forgets the sign-in. With the vault locked, Import and Sign In ask for the
+  Administrator Password first. Setup Guide opens the built-in copy of `docs/google-cloud-setup.md` in the browser.
+- With To = Google Photos and no sign-in, nothing is scanned: the notice line says "Not signed in to Google. Sign in
+  to send to Google Photos." with its Sign In… button, and the footer says to sign in to start.
 - The app downloads each Immich original, uploads its bytes (`POST /v1/uploads`), then creates the media item
   (`mediaItems:batchCreate`) with the Immich description, adding it to an app-made album named after the Immich
   album. Google reads the capture date from the file's EXIF. Favourites can't be set through the API, so the
@@ -176,7 +189,7 @@ end, ☰. Below it:
 - **Transfer list:** one row per file, with name, size, state (waiting, hashing, uploading %, done, already
   there, failed with reason) and a filter for each state. Select All and Deselect All, and Retry Failed.
 - **Footer:** overall progress, speed, time left, and Start / Pause / Cancel.
-- **☰ menu:** Servers…, Google account…, Settings…, Back Up App Data…, Restore App Data…, Help, About. Help's
+- **☰ menu:** Servers…, Google Account…, Settings…, Back Up App Data…, Restore App Data…, Help, About. Help's
   shortcut is ⌘? on the Mac and F1 on Linux and Windows, as their own apps have it.
 
 On Linux, Destinations leave out iCloud Photos (section 3.3). Keep on Top's shortcut there is Ctrl+Shift+T, since
@@ -199,7 +212,7 @@ The same core as `gallery-syncher` on the command line: `servers`, `login <url> 
 <archive>...`, `photos-to-immich`, `immich-to-photos`, `transfer --from <place> --to <place>` for any route,
 `albums` (automatic albums: `albums create [--name <name>]...`, `albums skip --name <name>`), `google-client [<file.json>]` (imports the user's own Google OAuth client,
 made with `docs/google-cloud-setup.md`, into the vault; never prints its secret), `google-login` (signs in to
-Google in the browser with that client) and `google-logout`, `immich-to-google` and `photos-to-google` (`--to
+Google in the browser with that client) and `google-logout` (revokes the sign-in at Google, then forgets it), `immich-to-google` and `photos-to-google` (`--to
 google` for any other source), `mcp`, and `status`,
 each with `--json`. Moving commands take `--limit <n>` to move only the first n files. Places are written
 `folder:<path>` (or a bare path, `C:\Pictures` on Windows), `immich`, `immich:<album>,<album>`, `photos` (the Mac's
@@ -219,7 +232,7 @@ commands and the MCP server.
 
 ## 6. Data
 
-- App data: the vault (server tokens, Google refresh token), the upload state, and settings, in the app's data
+- App data: the vault (server tokens, the Google client and refresh token, with when Google ends it), the upload state, and settings, in the app's data
   folder. Back Up and Restore export and import it as one file, still encrypted.
 - An unreadable state file is an error shown to the user, never treated as "nothing uploaded".
 - The app never deletes anything on the server, in Photos, in Google Photos or on disk, except its own temporary
