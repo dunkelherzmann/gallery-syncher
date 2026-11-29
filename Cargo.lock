@@ -1520,6 +1520,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "ureq",
+ "winit",
  "zbus",
  "zip",
 ]

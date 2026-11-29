@@ -25,6 +25,8 @@ egui_kittest = { version = "0.37.0", features = ["wgpu", "snapshot"] }
 
 # Keep on Top asks the app's GNOME helper over the session bus (zbus is already in the build for accessibility).
 [target.'cfg(target_os = "linux")'.dependencies]
+# The same winit eframe uses, to ask it for X11 (window.rs): its file drag and drop works only there.
+winit = { version = "0.30.13", default-features = false, features = ["x11"] }
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 
 [target.'cfg(windows)'.build-dependencies]

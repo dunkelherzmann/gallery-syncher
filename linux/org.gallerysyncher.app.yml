@@ -10,8 +10,10 @@ finish-args:
   - --share=ipc
   # Immich servers, and the local AI model that names albums.
   - --share=network
+  # X11 (GNOME's XWayland) is where the window runs, as winit's file drag and drop works only there (window.rs);
+  # Wayland stays for a desktop with no X display.
+  - --socket=x11
   - --socket=wayland
-  - --socket=fallback-x11
   - --device=dri
   # Folders to read and save into, and the exports and Takeout archives, wherever the user keeps them.
   - --filesystem=home

@@ -25,7 +25,17 @@ pub fn run() {
     if let Ok(icon) = eframe::icon_data::from_png_bytes(crate::ICON_PNG) {
         viewport = viewport.with_icon(icon);
     }
-    let options = eframe::NativeOptions { viewport, ..Default::default() };
+    #[allow(unused_mut)]
+    let mut options = eframe::NativeOptions { viewport, ..Default::default() };
+    // winit has file drag and drop on X11 only, not on Wayland: where an X display is there (GNOME's XWayland), the
+    // window runs through it so dropped files and folders reach the app. Without one it opens on Wayland, no drops.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("DISPLAY").is_some_and(|d| !d.is_empty()) {
+        options.event_loop_builder = Some(Box::new(|builder| {
+            use winit::platform::x11::EventLoopBuilderExtX11;
+            builder.with_x11();
+        }));
+    }
     let result = eframe::run_native(
         APP_NAME,
         options,
