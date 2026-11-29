@@ -48,6 +48,8 @@ findings fnd_1–17).
   `DataDir::save_google` (reads the vault from disk, touches only the Google fields). Window tests run every Google
   call against a stand-in started in `home()` (`GALLERY_SYNCHER_GOOGLE_URL`, `GALLERY_SYNCHER_NO_BROWSER`); a click
   that copies is checked with `h.step()`, as `run_ok` keeps only the last frame's output.
+- A live test against Herbert's own accounts goes through the window, not the CLI: the CLI asks for the vault's
+  Administrator Password (his to type), and without a terminal it fails with "Device not configured".
 - Next: PhotoKit (iCloud) both ways, Takeout from Drive, Google Photos upload, the other pairs, `.app` install.
 
 ## Linux (from branch `linux-port`, merged into `prototype`)
