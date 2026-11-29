@@ -6,3 +6,5 @@
   - [x] Linux
 - [ ] Windows: the window doesn't follow a live light/dark switch (found in testing, 2026-11-28): switching Windows' app mode while Gallery Syncher is open leaves the window and its title bar in the old mode until it is restarted; a fresh start follows the system correctly. Seen with the registry switch plus the `WM_SETTINGCHANGE` "ImmersiveColorSet" broadcast Settings sends; winit 0.30 re-reads the mode on that message only when no theme is forced (egui sends none for System), so the cause is still open; not yet tried through the Settings app itself.
   - [ ] Windows
+- [ ] Windows: `live_login_upload_download_and_logout` failed once at its download step in a full `cargo test --workspace` run (found in testing, 2026-11-29, at 65491f2): the command failed with nothing on stderr; the same test passed alone right after and in earlier full runs. The test now prints the command's output too, so the next failure shows why.
+  - [ ] Windows

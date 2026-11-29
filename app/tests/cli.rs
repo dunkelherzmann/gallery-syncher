@@ -184,7 +184,7 @@ fn live_login_upload_download_and_logout() {
     // Download everything into a folder: our two files come back byte for byte.
     let down = d.path().join("down");
     let o = gs(d.path(), &["download", down.to_str().unwrap(), "--json"], &[]);
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(o.status.success(), "{}\n{}", String::from_utf8_lossy(&o.stderr), String::from_utf8_lossy(&o.stdout));
     // Earlier runs left other copies named cli-one; ours is the one with our bytes.
     let ours = std::fs::read(src.join("cli-one.jpg")).unwrap();
     assert!(walk(&down).iter().any(|p| std::fs::read(p).unwrap() == ours), "cli-one came back byte for byte");
