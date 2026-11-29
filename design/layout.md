@@ -68,7 +68,7 @@ beside each PNG). Markers on the pictures match the rows of `references.md`.
 ## ☰ menu
 
 Servers… · Google Account… · Settings… (⌘,) · — · Transfer ▸ (Start ↩, Pause/Resume ⌥⌘P, Cancel esc, Clear ⌘K, — ,
-Retry Failed ⌘R) · Edit ▸ (Find ⌘F, Select All ⌘A, Deselect All ⇧⌘A) · View ▸ (Keep on Top ⌥⌘T, Sort By ▸ Name ⌃⌥⌘1 · Size ⌃⌥⌘2 · State ⌃⌥⌘3 · Date ⌃⌥⌘4) · — ·
+Retry Failed ⌘R) · Edit ▸ (Find ⌘F, Select All ⌘A, Deselect All ⇧⌘A) · View ▸ (Keep on Top ⌥⌘T, — · Sort by Name ⌃⌥⌘1 · Sort by Size ⌃⌥⌘2 · Sort by State ⌃⌥⌘3 · Sort by Date ⌃⌥⌘4) · — ·
 Back Up App Data… · Restore App Data… · — · Gallery Syncher Help (⌘?) · About Gallery Syncher · — ·
 Quit Gallery Syncher (⌘Q; Linux "Quit" Ctrl+Q, Windows "Exit" with no key of ours: Alt+F4 is the system's)
 

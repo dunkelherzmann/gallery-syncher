@@ -1463,20 +1463,20 @@ fn the_list_shows_each_files_date_and_sorts_by_any_column() {
         click(&mut h, "Date");
         away(&mut h);
         picture(&mut h, &format!("sorted-newest-first-{mode}"));
-        // ☰ → View → Sort By, Date marked.
+        // ☰ → View: the four ways to sort, Date marked.
         h.get_by_label("Main Menu").click();
         h.run_ok();
         h.get_by_label_contains("View").hover();
         h.run_ok();
-        h.get_by_label("Sort By").hover();
-        h.run_steps(20);
         picture(&mut h, &format!("sort-by-menu-{mode}"));
-        assert!(h.query_all_by_label_contains("Date").count() > 1, "Sort By's items are shown");
+        h.get_by_role_and_label(egui::accesskit::Role::Button, "Sort by Name").click();
+        h.run_ok();
+        assert_eq!(st(&h).settings.sort, Some(Sort { column: SortColumn::Name, descending: false }), "the menu sorts too");
         h.key_press(egui::Key::Escape);
         h.run_ok();
         // Remembered for the next run.
         let saved = std::fs::read_to_string(d.join("data").join("settings.json")).unwrap();
-        assert!(saved.contains("\"Date\""), "{saved}");
+        assert!(saved.contains("\"Name\""), "{saved}");
         results.extend_harness(&mut h);
     }
     results.unwrap();

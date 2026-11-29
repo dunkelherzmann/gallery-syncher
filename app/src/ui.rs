@@ -1413,17 +1413,20 @@ impl AppState {
                 if ui.add(b).on_hover_text("Keep this window above other windows.").clicked() {
                     *command = Some(Command::KeepOnTop);
                 }
-                ui.menu_button("Sort By", |ui| {
-                    ui.set_min_width(190.0);
-                    for (c, k) in SortColumn::ALL.into_iter().zip(SORT_KEYS) {
-                        let on = self.settings.sort.is_some_and(|s| s.column == c);
-                        let b = Button::new(c.label()).selected(on).shortcut_text(key(ui, &k));
-                        if ui.add(b).on_hover_text(sort_hover(c)).clicked() {
-                            *command = Some(Command::SortBy(c));
-                            ui.close();
-                        }
+                ui.separator();
+                for (c, k) in SortColumn::ALL.into_iter().zip(SORT_KEYS) {
+                    let on = self.settings.sort.is_some_and(|s| s.column == c);
+                    // On the marked item the shortcut takes the label's colour, readable on the selection fill.
+                    let mut shortcut = RichText::new(key(ui, &k));
+                    if on {
+                        shortcut = shortcut.color(ui.visuals().selection.stroke.color);
                     }
-                });
+                    let b = Button::new(format!("Sort by {}", c.label())).selected(on).shortcut_text(shortcut);
+                    if ui.add(b).on_hover_text(sort_hover(c)).clicked() {
+                        *command = Some(Command::SortBy(c));
+                        ui.close();
+                    }
+                }
             });
             ui.separator();
             item(ui, command, Command::BackUp, true, "Back Up App Data…", "", "Save the saved servers (still locked) and the record of past transfers to one file.");
