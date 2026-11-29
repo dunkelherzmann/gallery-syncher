@@ -90,3 +90,33 @@ Findings fnd_7 to fnd_10 are this round's (`.investigation/design-refs.cany`).
 | H1 | Help as a sheet opened with ⌘? (`help`) | Asked by Herbert; HIG: help short and tied to the task (fnd_10) | Change: a short sheet in place of a Help Book, since the app has one window and one task. |
 | H2 | Five numbered steps in the order of the window | Asked by Herbert | Ours: each step names the control as it reads on screen. |
 | H3 | Files are never changed or deleted | Asked by Herbert (spec 6) | Take, in the main window's notice-line style (row 15). |
+
+## Google Account sheet (round 6, 2026-11-29, pending approval)
+
+Findings fnd_20 to fnd_22 are this round's (`.investigation/design-refs.cany`, notes in
+`.investigation/design-refs/google/notes.md`). Apps studied, and why:
+
+- **rclone** (published docs, Google Photos backend): the best-known tool that has each user make their own Google
+  client, and signs in through the browser and a loopback address, as we do.
+- **gphotos-sync** (source docs, `docs/tutorials/oauth2.rst`, `login.rst`): an open-source Google Photos tool built on
+  the user's own `client_secret.json`, with a step guide and the 7-day Testing catch.
+- **GNOME Online Accounts**, **macOS Internet Accounts** (published help), **Windows Email & accounts** (published
+  help): the stock places where each system shows a signed-in Google account and what it's used for.
+
+| # | Element | From, and why it's proven | Take, change or leave |
+|---|---|---|---|
+| G1 | Google Account… in ☰ opens a sheet (`google-account-*`) | Asked by Herbert (spec 4: ☰ holds Google account…); the Servers sheet (L1) | Take, 600 pt like Servers; also opened from the Takeout slot and To = Google Photos when not signed in. |
+| G2 | One line on why: your own free client, made once | rclone now requires an own client (fnd_20); gphotos-sync the same (fnd_21); spec 3.5 | Take, in everyday words; the details live in the guide. |
+| G3 | Import Client File… (`.json`), or drop it on the sheet (`google-account-none`) | Asked by Herbert; gphotos-sync takes the downloaded `client_secret.json` (fnd_21) | Change: imported into the vault through a file dialog, not moved by hand to a folder; the CLI's `google-client` does the same. |
+| G4 | Setup Guide at the bottom left, opening `docs/google-cloud-setup.md` in the browser | Asked by Herbert; rclone and gphotos-sync both send users to a step guide (fnd_20, fnd_21) | Take: the steps happen in the browser, so the guide opens there, its console links one click away (question 1). |
+| G5 | Project and client ID shown, never the secret (`google-account-client`) | Asked by Herbert; the CLI prints the same | Take; the ID shortened in the middle, full in hover. |
+| G6 | Sign In with Google… opens the system browser; the row waits, with Copy Link and Cancel buttons (`google-account-waiting`) | rclone: "Waiting for code…" and the link to open by hand (fnd_20); spec 3.5 (system browser, PKCE, loopback) | Change: the wait is a line in the row with two buttons, not a terminal message; Copy Link for when no browser opened. |
+| G7 | "Signed in to Google" (the project stays in the client box), and what the app can do, as two ticked lines (`google-account-signed-in`) | GNOME Online Accounts and macOS Internet Accounts list each service an account is used for (fnd_22) | Change: no address, since `SCOPES` has no `openid`/`email` and none are added (decided 2026-11-29); read-only lines, no switches. The hover says the app sees only its own items in Google Photos; `drive.readonly` can read all of Drive, so no claim is made there. |
+| G8 | Sign Out, one button, which also revokes the app's access at Google | GNOME's and macOS's one Remove / Delete Account button (fnd_22); GNOME warns its token stays valid at Google (fnd_22) | Change: we revoke the token ourselves, so nothing is left behind; no confirm, since nothing is deleted. |
+| G9 | The Testing note: Google ends the sign-in after 7 days, with the date | gphotos-sync warns of the 7-day expiry of an unpublished app (fnd_21) | Ours: shown only when Google's token answer says the sign-in is time-limited (unknown, to check), in the notice-line style (row 15). |
+| G10 | Ended or failed: "Not signed in" and the reason under it, Sign In with Google… again (`google-account-ended`) | rclone's reconnect re-runs the sign-in keeping the client (fnd_20); the Sign In sheet's line in place (S7) | Take: the client stays, only the sign-in is redone. |
+| G11 | Replace Client File… forgets the sign-in | Asked by Herbert (import for other uses); a token works only with the client that made it (the guide, step 7) | Take; said in its hover text. |
+| G12 | Hover text on Setup Guide, Sign Out, the account row (`google-account-row-hover`) and the notice's Sign In… (`to-google-signed-out-hover`), in one weight | Convention 9 | Take. |
+| G14 | A wrong file shows one error line under the client box (`google-account-wrong-file`) | The guide's "Web application" client error; the Sign In sheet's line in place (S7, P2) | Take: says which kind of client to make and where in the guide; nothing changes. |
+| G15 | Main window, To = Google Photos with no sign-in: the notice line says so, with Sign In… opening Google Account… (`to-google-signed-out`) | The notice line (row 15) and its one control; the Takeout slot's "Not signed in" opening the sheet (row 19) | Ours: replaces the built footer text that sends the user to the command line; as built, nothing is scanned until signed in and the list says "Not signed in to Google"; Start waits for the sign-in. |
+| G13 | Several Google accounts, or service switches per account | GNOME and macOS (fnd_22) | Leave: one account per app, as the spec has one vault entry (question 3). |

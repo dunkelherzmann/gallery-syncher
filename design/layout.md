@@ -198,3 +198,95 @@ centred).
 | Settings: Appearance | Follow the system's light or dark look, or always use one. | — |
 | Settings: Data path | Where the app keeps its data. Back Up App Data… in ☰ saves it to one file. | — |
 | Settings / About / Help: Done | Close. | ↩, esc |
+
+## Google Account sheet (round 6, 2026-11-29, pending approval)
+
+Replaces "Mocked later: Google Account…" above. Pictures (light and dark):
+
+| Picture | What it shows |
+|---|---|
+| `google-account-none-*` | No client imported: the line on why, Import Client File…, Sign In dimmed; the pointer on Setup Guide shows its hover text |
+| `google-account-wrong-file-*` | A Web application client file was chosen: the error line under the client box; nothing changed |
+| `google-account-client-*` | Client imported, not signed in: project and client ID, Replace Client File…, Sign In with Google… |
+| `google-account-waiting-*` | After Sign In with Google…: waiting for the browser, Copy Link and Cancel; Replace Client File… dimmed |
+| `google-account-signed-in-*` | Signed in: "Signed in to Google", what the app can do, Sign Out (pointer on it, hover text), the Testing note |
+| `google-account-row-hover-*` | The same with the pointer on the account row: its hover text |
+| `google-account-ended-*` | The sign-in has ended (or failed): "Not signed in" and the reason, Sign In with Google… again |
+| `to-google-signed-out-*` | The main window, Folder → Google Photos with no Google sign-in: the album pop-up, the notice line with Sign In…, the empty list saying "Not signed in to Google", Start dimmed |
+| `to-google-signed-out-hover-*` | The same with the pointer on the notice's Sign In…: its hover text |
+
+Opened from ☰ → Google Account…, from the Google Takeout slot's "Not signed in" (Google Drive), and from To = Google
+Photos when there is no Google sign-in. A sheet like the others, 600 pt wide like Servers… (each part is a two-line
+block with its button at the right); its height follows its content (32 pt, then the button row).
+
+1. Title: Google Account.
+2. One line, two at this width: "Sending to Google Photos and reading Takeout from Google Drive need your own Google
+   Cloud client. It is free and made once, in about ten minutes."
+3. **Google Cloud client** (label above), a box with one row:
+   - None: hollow dot, "No client imported", under it "The .json file Google Cloud gives you (step 6 of the
+     guide)." · **Import Client File…** (a file dialog for `.json`; dropping the file on the sheet does the same).
+   - Imported: dot, the project ID (bold) and "Project", under it "Client ID" and the ID, shortened in the middle
+     (full in hover). The secret is never shown. · **Replace Client File…** (dimmed while waiting for the browser).
+   - A wrong file (`google-account-wrong-file`) shows one line under the box in the error style: "This is a "Web
+     application" client. Import a Desktop app client (step 6 of the guide)." or "This isn't a Google client
+     file." Nothing is changed; the line goes at the next import.
+4. **Google account** (label above), a box with one row:
+   - No client: hollow dot, "Not signed in", "Import a client file first." · Sign In with Google… dimmed.
+   - Client, signed out: hollow dot, "Not signed in", "You sign in on Google's own page, in your browser." ·
+     **Sign In with Google…**.
+   - Waiting: the hashing spinner, "Waiting for the browser…", "Finish signing in on the Google page that opened."
+     · **Copy Link** (a button: copies the sign-in address, for when no browser opened) · **Cancel** (stops
+     listening; nothing saved). Done also cancels.
+   - Signed in: dot, "Signed in to Google" (bold; the project stays in the client box). The app doesn't know the
+     account's address: `SCOPES` has no `openid`/`email`, and none are added (decided 2026-11-29). Then two ticked lines:
+     "Adds photos and videos to Google Photos, in albums it makes" and "Reads your Takeout archives in Google
+     Drive" (from `SCOPES`) · **Sign Out**, centred on the block (revokes the token at Google and removes it from
+     the vault; nothing in Google Photos or Drive is touched).
+   - Ended or failed: the error icon, "Not signed in" (bold), under it the reason in the normal text colour: "The
+     Google sign-in has ended. Sign in again." (refresh token refused, e.g. after 7 days in Testing), "Google
+     refused the sign-in: this account isn't a test user of your client." (access blocked), "You declined access
+     in the browser." (access denied) · **Sign In with Google…**.
+5. The section gap above it (as between the client and account boxes), only when signed in and Google said the sign-in is time-limited (the token answer carries
+   `refresh_token_expires_in`; unknown until checked with his client), a notice line in the main window's style:
+   "Your client is in Testing, so Google ends this sign-in after 7 days (on <date>). Publishing it in Google Cloud
+   stops that; the guide shows how."
+6. **Setup Guide** (bottom left) · **Done** (default, bottom right; esc and ↩).
+
+Importing a different client forgets the Google sign-in (its token only works with the client that made it), as
+`gallery-syncher google-client` does. The vault is the same one: if the saved servers are locked, Import and Sign In
+first ask for the Administrator Password (the Unlock sheet), and the client goes in with the servers.
+
+### Hover text (Google Account sheet)
+
+| Control | Hover text | Shortcut |
+|---|---|---|
+| ☰ Google Account… | Your own Google Cloud client and the Google sign-in, for Google Photos and Takeout in Google Drive. | — |
+| Client row | The Google Cloud project and client ID you imported; the full client ID. | — |
+| Import Client File… | Choose the .json file you downloaded from Google Cloud. You can also drop it here. | ⌘O |
+| Replace Client File… | Import another client file. You'll need to sign in to Google again. | — |
+| Account row (signed in) | What the app can do. In Google Photos it sees only what it added; in Drive it can read your files, and looks only for Takeout archives. | — |
+| Sign In with Google… | Opens Google's sign-in page in your browser. | — |
+| Copy Link | Copy the sign-in address, to open it in a browser yourself. | — |
+| Cancel (waiting) | Stop waiting for the browser; nothing is saved. | esc |
+| Sign Out | Sign out here and cancel the app's access at Google. Nothing is deleted. | — |
+| Testing note | Google Cloud, Audience, Publish app: then the sign-in lasts. | — |
+| Setup Guide | Open the step-by-step guide to making your Google Cloud client, in your browser. | — |
+| Done | Close. | ↩, esc |
+| Notice Sign In… (main window) | Open Google Account… to import your client or sign in. | — |
+
+### Main window: To = Google Photos with no Google sign-in (`to-google-signed-out`)
+
+Belongs with part 3 (route row) and part 4 (notice line) of the main window above.
+
+- The To slot is the album pop-up, framed with its chevron, "Albums named as at the source", filling the route row
+  to the right edge in line with ☰ (as built).
+- The notice line, in place of "Google Photos can't receive favourites." (which comes back once signed in), says
+  "Not signed in to Google. Sign in to send to Google Photos." in the normal text colour, with one button at its
+  right, **Sign In…** (inset from the line's right edge as the icon is from its left, 4 pt above and below), which opens the Google Account sheet (whatever its state: no client, or signed out, or
+  ended). It replaces today's footer text "Not signed in to Google. Sign in with: gallery-syncher google-login".
+- As built, nothing is scanned until signed in: the figures read "—" and the list's drop area says only "Not
+  signed in to Google", with Choose….
+- Footer: "Sign in to Google to start"; Start dimmed. Once signed in (the sheet's Done), the notice line changes
+  back, the source is scanned and Start becomes the default button.
+- The same line and button show for From = Google Takeout with Google Drive chosen ("Not signed in to Google. Sign
+  in to read Takeout from Google Drive."), not drawn.
