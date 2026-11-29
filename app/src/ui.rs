@@ -2333,10 +2333,11 @@ impl AppState {
                             ui.spacing_mut().interact_size.y = 18.0;
                             ui.spacing_mut().item_spacing.y = 4.0;
                             for line in ["Adds photos and videos to Google Photos, in albums it makes", "Reads your Takeout archives in Google Drive"] {
-                                ui.horizontal(|ui| {
+                                // The tick at the top left, the line wrapping beside it (wider text off the Mac).
+                                ui.horizontal_top(|ui| {
                                     let (r, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
                                     tick(ui, r.center());
-                                    ui.label(line);
+                                    ui.add(egui::Label::new(line).wrap());
                                 });
                             }
                         }, |ui| {
