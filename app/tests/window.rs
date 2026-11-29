@@ -272,6 +272,19 @@ fn google_photos_is_in_the_to_list_and_says_when_google_isnt_signed_in() {
         shows(&h, "To transfer: 1");
         away(&mut h);
         picture(&mut h, &format!("to-google-{mode}"));
+        // The album pop-up's hover text, then the pop-up open with its one-album field.
+        // The pickers in order: From, To, then the album pop-up.
+        let r = h.query_all_by_role(egui::Role::ComboBox).nth(2).expect("the album pop-up").rect();
+        h.hover_at(r.right_bottom() - egui::vec2(3.0, 3.0));
+        h.run_steps(50);
+        picture(&mut h, &format!("google-album-hover-{mode}"));
+        h.query_all_by_role(egui::Role::ComboBox).nth(2).expect("the album pop-up").click();
+        h.run_ok();
+        shows(&h, "Or one album for everything:");
+        away(&mut h);
+        picture(&mut h, &format!("google-album-menu-{mode}"));
+        h.key_press(egui::Key::Escape);
+        h.run_ok();
         // The To picker is the second one.
         h.query_all_by_role(egui::Role::ComboBox).nth(1).expect("the To picker").click();
         h.run_ok();

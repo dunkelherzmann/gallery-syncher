@@ -1238,7 +1238,7 @@ impl AppState {
         ui.add_enabled_ui(!running, |ui| {
             theme::field_look(ui);
             let shown = if album.trim().is_empty() { NAMED.to_string() } else { album.clone() };
-            let r = egui::ComboBox::from_id_salt("google_album").width(220.0).icon(combo_chevron).selected_text(shown).show_ui(ui, |ui| {
+            let r = egui::ComboBox::from_id_salt("google_album").width(ui.available_width() - 2.0).icon(combo_chevron).selected_text(shown).show_ui(ui, |ui| {
                 if ui.selectable_label(album.trim().is_empty(), NAMED).on_hover_text("Each album at the source becomes a Google Photos album of the same name, made by this app.").clicked() {
                     album.clear();
                 }
@@ -1504,6 +1504,8 @@ impl AppState {
         let palette = theme::of(ui);
         let box_rect = egui::Rect::from_center_size(area.center(), vec2(380.0, 128.0).min(area.size() - vec2(20.0, 20.0)));
         let reason = why.or_else(|| match &self.phase {
+            // The footer says how to sign in; the list says only what is missing, on one line.
+            Phase::Idle(Some(e)) if e == GOOGLE_SIGN_IN => Some("Not signed in to Google".into()),
             Phase::Idle(Some(e)) => Some(e.clone()),
             _ => None,
         });
