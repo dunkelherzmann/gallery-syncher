@@ -4,7 +4,7 @@
 //! in the app's real one. The live test uses the throwaway test server from `scripts/hosts.env`.
 
 use egui_kittest::{kittest::NodeT, kittest::Queryable, Harness};
-use gallery_syncher::ui::{AppState, Check, Command, DestKind, Dialog, Phase, ServerState, SourceKind, Work};
+use gallery_syncher::ui::{AppState, Check, Command, DestKind, Dialog, GoogleSheet, Phase, ServerState, SourceKind, Work};
 use gs_core::asset::{Asset, Kind, Origin};
 use gs_core::store::{DataDir, SavedServer, Secrets};
 use gs_core::transfer::{Item, Job, Status};
@@ -42,9 +42,60 @@ fn home() -> PathBuf {
     HOME.get_or_init(|| {
         let h = std::env::temp_dir().join("gs-window");
         std::env::set_var("HOME", &h);
+        // Google is always the stand-in here, and no browser ever opens.
+        std::env::set_var("GALLERY_SYNCHER_GOOGLE_URL", stand_in_google());
+        std::env::set_var("GALLERY_SYNCHER_NO_BROWSER", "1");
         h
     })
     .clone()
+}
+
+/// What the stand-in Google was asked, every request in full.
+static GOOGLE_SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// A stand-in for Google's sign-in service, for every test in this file: a code becomes a refresh token of its own
+/// (`rt-1`, `rt-2`, …) that Google says ends in 7 days, the refresh token `dead` is refused as ended, and revoking
+/// answers yes.
+fn stand_in_google() -> String {
+    use std::io::{Read, Write};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let mut made = 0;
+        for c in l.incoming() {
+            let Ok(mut c) = c else { continue };
+            let mut got = Vec::new();
+            let mut buf = [0u8; 65536];
+            loop {
+                let Ok(n) = c.read(&mut buf) else { break };
+                if n == 0 {
+                    break;
+                }
+                got.extend_from_slice(&buf[..n]);
+                let t = String::from_utf8_lossy(&got).to_string();
+                if let Some(end) = t.find("\r\n\r\n") {
+                    let len: usize = t[..end].lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap())).unwrap_or(0);
+                    if got.len() >= end + 4 + len {
+                        break;
+                    }
+                }
+            }
+            let req = String::from_utf8_lossy(&got).to_string();
+            let (status, reply) = if req.starts_with("POST /token") && req.contains("grant_type=authorization_code") {
+                made += 1;
+                ("200 OK", format!(r#"{{"access_token":"at","expires_in":3599,"refresh_token":"rt-{made}","refresh_token_expires_in":604799}}"#))
+            } else if req.starts_with("POST /token") && req.contains("refresh_token=dead") {
+                ("400 Bad Request", r#"{"error":"invalid_grant","error_description":"Token has been expired or revoked."}"#.to_string())
+            } else if req.starts_with("POST /token") {
+                ("200 OK", r#"{"access_token":"at","expires_in":3599}"#.to_string())
+            } else {
+                ("200 OK", "{}".to_string())
+            };
+            GOOGLE_SEEN.lock().unwrap().push(req);
+            let _ = write!(c, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
+        }
+    });
+    url
 }
 
 /// A folder of the test's own under that home.
@@ -260,16 +311,32 @@ fn google_photos_is_in_the_to_list_and_says_when_google_isnt_signed_in() {
             s.settings.to = DestKind::Google;
             s.rescan = true;
         });
-        wait(&mut h, "the reason Google can't be used", |s| matches!(&s.phase, Phase::Idle(Some(e)) if e.contains("google-login")));
+        wait(&mut h, "the reason Google can't be used", |s| matches!(&s.phase, Phase::Idle(Some(e)) if e == "Sign in to Google to start"));
+        // The notice line says so, with Sign In… opening the Google Account sheet; nothing is scanned.
+        shows(&h, "Not signed in to Google. Sign in to send to Google Photos.");
+        shows(&h, "Not signed in to Google");
+        shows(&h, "Photos: —");
+        assert!(h.get_by_label("Start").accesskit_node().is_disabled());
+        assert_eq!(h.query_all_by_label_contains("Google Photos can't receive favourites").count(), 0, "said once signed in");
         away(&mut h);
-        picture(&mut h, &format!("google-not-signed-in-{mode}"));
+        picture(&mut h, &format!("to-google-signed-out-{mode}"));
+        hover(&mut h, "Sign In…");
+        shows(&h, "Open Google Account… to import your client or sign in.");
+        picture(&mut h, &format!("to-google-signed-out-hover-{mode}"));
+        h.get_by_label("Sign In…").click();
+        h.run_ok();
+        assert!(matches!(st(&h).dialog, Dialog::GoogleAccount(_)), "{:?}", st(&h).dialog);
+        h.get_by_label("Done").click();
+        h.run_ok();
+        assert_eq!(st(&h).dialog, Dialog::None);
         // Signed in on the command line since the vault was unlocked: the window finds it on disk.
         let mut on_disk = data.open("admin-test").unwrap();
-        on_disk.google = Some(gs_core::store::GoogleAccount { client_id: "c".into(), client_secret: "s".into(), refresh_token: "r".into(), email: String::new() });
+        on_disk.google = Some(gs_core::store::GoogleAccount { client_id: "c".into(), client_secret: "s".into(), refresh_token: "r".into(), ..Default::default() });
         data.save("admin-test", &on_disk).unwrap();
         st_mut(&mut h).rescan = true;
         wait(&mut h, "the scan", |s| s.phase == Phase::Ready);
         shows(&h, "To transfer: 1");
+        shows(&h, "Google Photos can't receive favourites.");
         away(&mut h);
         picture(&mut h, &format!("to-google-{mode}"));
         // The album pop-up's hover text, then the pop-up open with its one-album field.
@@ -936,4 +1003,195 @@ fn windows_from_list_and_icloud_not_set_up() {
         results.extend_harness(&mut h);
     }
     results.unwrap();
+}
+
+/// A client file as Google Cloud gives it, written into `dir`.
+fn client_file(dir: &Path, kind: &str) -> PathBuf {
+    std::fs::create_dir_all(dir).unwrap();
+    let f = dir.join(format!("client_secret_{kind}.json"));
+    let text = format!(r#"{{"{kind}":{{"client_id":"204815550123-q7m3k2vd8rj5bn0e1ha6.apps.googleusercontent.com","project_id":"gallery-syncher","client_secret":"GOCSPX-never-shown","redirect_uris":["http://localhost"]}}}}"#);
+    std::fs::write(&f, text).unwrap();
+    f
+}
+
+/// A file dropped on the window.
+#[derive(Debug)]
+struct Dropped(PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+/// Drops a file on the window, as the Finder does.
+fn drop_file(h: &mut H<'_>, file: &Path) {
+    h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(file.to_path_buf())));
+    h.run_ok();
+}
+
+/// Plays the browser: comes back to the sheet's loopback address with a code, as Google does after the consent page.
+fn browser_comes_back(link: &str) {
+    let param = |k: &str| link.split(['?', '&']).find_map(|kv| kv.strip_prefix(&format!("{k}="))).unwrap().to_string();
+    let redirect = param("redirect_uri").replace("%3A", ":").replace("%2F", "/");
+    let state = param("state");
+    std::thread::spawn(move || {
+        let _ = ureq::get(&format!("{redirect}/?state={state}&code=the-code")).call();
+    });
+}
+
+/// The Google Account sheet (design/google-account-*), through every state with the stand-in Google: no client, a
+/// wrong file, a client, waiting for the browser (Copy Link, Cancel), signed in with the Testing note, signed out
+/// (the token revoked at Google), and a sign-in Google has ended.
+#[test]
+fn the_google_account_sheet_goes_through_its_states() {
+    let mut results = egui_kittest::SnapshotResults::default();
+    for (theme, mode) in THEMES {
+        let d = folder(&format!("google-account-{mode}"));
+        let data = DataDir { root: d.join("data") };
+        let mut secrets = Secrets::default();
+        secrets.save_server(saved("Home server", "https://photos.home.lan", "name@example.net"));
+        data.save("admin-test", &secrets).unwrap();
+        let mut h = window(theme, data.root.clone(), move |s| {
+            s.vault = Some(("admin-test".into(), secrets.clone()));
+            s.dialog = Dialog::None;
+            s.server_state = ServerState::SignedIn("Home server".into());
+            s.rescan = false;
+            s.version = "0.1.12";
+        });
+        h.run_ok();
+        // ☰ → Google Account….
+        h.get_by_label("Main Menu").click();
+        h.run_ok();
+        h.get_by_label_contains("Google Account…").click();
+        h.run_ok();
+        assert!(matches!(st(&h).dialog, Dialog::GoogleAccount(_)));
+        shows(&h, "No client imported");
+        shows(&h, "Import a client file first.");
+        assert!(h.get_by_label("Sign In with Google…").accesskit_node().is_disabled(), "no client yet");
+        hover(&mut h, "Setup Guide");
+        shows(&h, "Open the step-by-step guide to making your Google Cloud client, in your browser.");
+        picture(&mut h, &format!("google-account-none-{mode}"));
+        // Setup Guide writes the guide as a web page and opens it (here no browser opens).
+        h.get_by_label("Setup Guide").click();
+        h.run_ok();
+        let guide = std::fs::read_to_string(data.scratch().join("google-cloud-setup.html")).expect("the guide as a web page");
+        assert!(guide.contains("<h2>6. Create the Desktop client and download it</h2>"));
+        // A Web application client, dropped on the sheet: the error line, nothing saved.
+        drop_file(&mut h, &client_file(&d.join("web"), "web"));
+        shows(&h, "This is a \"Web application\" client. Import a Desktop app client (step 6 of the guide).");
+        assert!(data.open("admin-test").unwrap().google_client.is_none());
+        away(&mut h);
+        picture(&mut h, &format!("google-account-wrong-file-{mode}"));
+        // The Desktop client: project and client ID shortened in the middle, never the secret.
+        drop_file(&mut h, &client_file(&d.join("desktop"), "installed"));
+        shows(&h, "Client ID 204815550123-q7m3…googleusercontent.com");
+        assert_eq!(h.query_all_by_label_contains("Web application").count(), 0, "the error line goes at the next import");
+        assert_eq!(h.query_all_by_label_contains("GOCSPX").count(), 0, "the secret is never shown");
+        let on_disk = data.open("admin-test").unwrap();
+        assert_eq!(on_disk.google_client.unwrap().project_id, "gallery-syncher");
+        assert_eq!(on_disk.servers.len(), 1, "the servers are kept");
+        shows(&h, "You sign in on Google's own page, in your browser.");
+        away(&mut h);
+        picture(&mut h, &format!("google-account-client-{mode}"));
+        // Sign In with Google…: waiting for the browser, Replace Client File… dimmed.
+        h.get_by_label("Sign In with Google…").click();
+        h.run_ok();
+        shows(&h, "Waiting for the browser…");
+        assert!(h.get_by_label("Replace Client File…").accesskit_node().is_disabled());
+        let link = st(&h).google_link().expect("the sign-in address");
+        assert!(link.contains("code_challenge_method=S256"));
+        away(&mut h);
+        picture(&mut h, &format!("google-account-waiting-{mode}"));
+        // Copy Link copies the sign-in address; Cancel stops waiting, nothing saved.
+        h.get_by_label("Copy Link").click();
+        // The frame that takes the click is the one that copies.
+        h.step();
+        let copied = h.output().platform_output.commands.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(t) if *t == link));
+        assert!(copied, "the address is on the clipboard");
+        h.run_ok();
+        h.get_all_by_label("Cancel").last().unwrap().click();
+        h.run_ok();
+        assert!(st(&h).google_link().is_none());
+        shows(&h, "Not signed in");
+        assert!(data.open("admin-test").unwrap().google.is_none());
+        // Again, and the browser comes back: signed in, with when Google ends it.
+        h.get_by_label("Sign In with Google…").click();
+        h.run_ok();
+        browser_comes_back(&st(&h).google_link().unwrap());
+        wait(&mut h, "the sign-in", |s| s.google_link().is_none());
+        shows(&h, "Signed in to Google");
+        let account = data.open("admin-test").unwrap().google.expect("the sign-in is in the vault");
+        let week = chrono::Utc::now().timestamp() + 604799;
+        assert!((account.ends_at.unwrap() - week).abs() < 30, "Google said when it ends");
+        assert_eq!(data.open("admin-test").unwrap().servers.len(), 1);
+        // A fixed end for the pictures: noon UTC on 6 December 2026.
+        let fixed = 1796558400;
+        let after = data.save_google("admin-test", |s| s.google.as_mut().unwrap().ends_at = Some(fixed)).unwrap();
+        st_mut(&mut h).vault.as_mut().unwrap().1.google = after.google;
+        h.run_ok();
+        shows(&h, "Your client is in Testing, so Google ends this sign-in after 7 days (on 6 December). Publishing it in Google Cloud stops that; the guide shows how.");
+        shows(&h, "Adds photos and videos to Google Photos, in albums it makes");
+        hover(&mut h, "Sign Out");
+        shows(&h, "Sign out here and cancel the app's access at Google. Nothing is deleted.");
+        picture(&mut h, &format!("google-account-signed-in-{mode}"));
+        let r = h.get_by_label_contains("Reads your Takeout archives in Google Drive").rect();
+        h.hover_at(egui::pos2(r.right() + 4.0, r.center().y));
+        h.run_steps(50);
+        shows(&h, "What the app can do. In Google Photos it sees only what it added; in Drive it can read your files, and looks only for Takeout archives.");
+        picture(&mut h, &format!("google-account-row-hover-{mode}"));
+        // Sign Out: forgotten here, revoked at Google; the client stays.
+        h.get_by_label("Sign Out").click();
+        h.run_ok();
+        assert!(data.open("admin-test").unwrap().google.is_none());
+        assert!(data.open("admin-test").unwrap().google_client.is_some());
+        let token = format!("token={}", account.refresh_token);
+        wait(&mut h, "the revoke at Google", |_| GOOGLE_SEEN.lock().unwrap().iter().any(|r| r.starts_with("POST /revoke") && r.ends_with(&token)));
+        shows(&h, "Not signed in");
+        // A sign-in Google has ended (refused at the next use): shown when the sheet opens, and forgotten.
+        let after = data.save_google("admin-test", |s| s.google = Some(gs_core::store::GoogleAccount { client_id: "204815550123-q7m3k2vd8rj5bn0e1ha6.apps.googleusercontent.com".into(), client_secret: "s".into(), refresh_token: "dead".into(), ..Default::default() })).unwrap();
+        assert!(after.google.is_some());
+        h.get_by_label("Done").click();
+        h.run_ok();
+        assert_eq!(st(&h).dialog, Dialog::None);
+        st_mut(&mut h).run(Command::GoogleAccount);
+        wait(&mut h, "Google's refusal", |s| matches!(&s.dialog, Dialog::GoogleAccount(GoogleSheet { ended: Some(_), .. })));
+        shows(&h, "The Google sign-in has ended. Sign in again.");
+        assert!(data.open("admin-test").unwrap().google.is_none());
+        assert!(!h.get_by_label("Sign In with Google…").accesskit_node().is_disabled());
+        away(&mut h);
+        picture(&mut h, &format!("google-account-ended-{mode}"));
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
+}
+
+/// With the saved sign-ins locked, importing a client first asks for the Administrator Password, then goes on.
+#[test]
+fn importing_a_client_with_the_vault_locked_asks_for_the_password_first() {
+    let d = folder("google-locked");
+    let data = DataDir { root: d.join("data") };
+    let mut secrets = Secrets::default();
+    secrets.save_server(saved("Home server", "http://127.0.0.1:9", "a@b.c"));
+    data.save("admin-test", &secrets).unwrap();
+    let mut h = window(egui::Theme::Light, data.root.clone(), |s| s.rescan = false);
+    h.run_ok();
+    assert_eq!(st(&h).server_state, ServerState::Locked);
+    st_mut(&mut h).dialog = Dialog::None;
+    st_mut(&mut h).run(Command::GoogleAccount);
+    h.run_ok();
+    drop_file(&mut h, &client_file(&d, "installed"));
+    assert!(matches!(st(&h).dialog, Dialog::Password { creating: false, .. }), "{:?}", st(&h).dialog);
+    st_mut(&mut h).dialog = Dialog::Password { creating: false, password: "admin-test".into(), again: String::new(), error: None, then: None };
+    h.run_ok();
+    h.get_by_label("Unlock").click();
+    h.run_ok();
+    assert!(matches!(st(&h).dialog, Dialog::GoogleAccount(_)), "back to the sheet: {:?}", st(&h).dialog);
+    shows(&h, "Client ID 204815550123-q7m3…googleusercontent.com");
+    let on_disk = data.open("admin-test").unwrap();
+    assert!(on_disk.google_client.is_some());
+    assert_eq!(on_disk.servers.len(), 1);
 }

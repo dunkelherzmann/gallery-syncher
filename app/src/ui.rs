@@ -7,12 +7,13 @@ use egui::{pos2, vec2, Align, Align2, Button, Color32, FontId, Key, KeyboardShor
 use gs_core::immich::{normalise_url, Album, Server};
 use gs_core::route::{self, Place, Summary};
 use gs_core::state::State;
-use gs_core::store::{DataDir, SavedServer, Secrets};
+use gs_core::google::{Endpoints, SignIn};
+use gs_core::store::{DataDir, GoogleAccount, GoogleClient, SavedServer, Secrets};
 use gs_core::transfer::{self, Destination, Job, Source, Status};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -33,8 +34,9 @@ const KEEP_ON_TOP: KeyboardShortcut = KeyboardShortcut::new(Modifiers { alt: tru
 #[cfg(target_os = "linux")]
 const KEEP_ON_TOP: KeyboardShortcut = KeyboardShortcut::new(Modifiers { shift: true, ..Modifiers::COMMAND }, Key::T);
 const SETTINGS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Comma);
-/// Until the Google Account sheet is built (its mockup waits for approval), the sign-in is on the command line.
-const GOOGLE_SIGN_IN: &str = "Not signed in to Google. Sign in with: gallery-syncher google-login";
+/// The footer when Google Photos is chosen with no Google sign-in; the notice line has the Sign In… button.
+const GOOGLE_SIGN_IN: &str = "Sign in to Google to start";
+const GOOGLE_NOTICE: &str = "Not signed in to Google. Sign in to send to Google Photos.";
 /// The footer's short line when iCloud Photos is chosen on Windows without iCloud for Windows.
 const ICLOUD_MISSING: &str = "iCloud for Windows isn't set up on this PC.";
 
@@ -237,6 +239,43 @@ pub enum Dialog {
     /// Restore App Data from this file, after asking.
     Restore(PathBuf),
     Message(String, String),
+    /// Google Account…: the user's own Google Cloud client and the Google sign-in.
+    GoogleAccount(GoogleSheet),
+}
+
+/// The Google Account sheet's own lines (design/layout.md, Google Account sheet).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GoogleSheet {
+    /// A file that isn't a Desktop client: the error line under the client box, until the next import.
+    pub file_error: Option<String>,
+    /// Why there is no sign-in: Google ended it, or the sign-in failed.
+    pub ended: Option<String>,
+}
+
+/// What the Google Account sheet was asked to do while the saved sign-ins were locked: done once they are open.
+#[derive(Clone, Debug, PartialEq)]
+enum GoogleAfterUnlock {
+    Import(GoogleClient),
+    SignIn,
+}
+
+/// A Google sign-in waiting for the browser.
+struct GoogleWait {
+    url: String,
+    cancel: Arc<AtomicBool>,
+    rx: Receiver<Result<GoogleAccount, String>>,
+}
+
+/// What a button on the Google Account sheet asked for.
+enum GoogleAct {
+    Pick,
+    Import(PathBuf),
+    SignIn,
+    CopyLink,
+    Cancel,
+    SignOut,
+    Guide,
+    Done,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -256,6 +295,7 @@ pub enum Command {
     UseServer(String),
     Unlock,
     Servers,
+    GoogleAccount,
     Settings,
     BackUp,
     Restore,
@@ -335,6 +375,10 @@ pub struct AppState {
     pub version: &'static str,
     /// Put the focus in "Type it again" once (after "The two passwords differ.").
     pub focus_second: bool,
+    google_wait: Option<GoogleWait>,
+    /// Whether Google still takes the sign-in, checked when the Google Account sheet opens: the refusal, if any.
+    google_check_rx: Option<Receiver<Option<String>>>,
+    google_after_unlock: Option<GoogleAfterUnlock>,
 }
 
 impl AppState {
@@ -369,6 +413,9 @@ impl AppState {
             icon: None,
             version: VERSION,
             focus_second: false,
+            google_wait: None,
+            google_check_rx: None,
+            google_after_unlock: None,
         }
     }
 
@@ -491,6 +538,12 @@ impl AppState {
                     self.settings.edited_originals = on;
                     self.route_changed();
                 }
+            } else if matches!(&self.phase, Phase::Idle(Some(e)) if e == GOOGLE_SIGN_IN) {
+                // To Google Photos with no sign-in: the notice line with its one button (design/to-google-signed-out).
+                ui.add_space(4.0);
+                if notice_with_button(ui, GOOGLE_NOTICE, "Sign In…", "Open Google Account… to import your client or sign in.") {
+                    command = Some(Command::GoogleAccount);
+                }
             } else if let Some(notice) = self.notice() {
                 ui.add_space(4.0);
                 notice_line(ui, &notice);
@@ -515,7 +568,7 @@ impl AppState {
 
     /// True while anything runs on another thread.
     fn busy(&self) -> bool {
-        self.connect_rx.is_some() || self.scan_rx.is_some() || self.sign_in_rx.is_some() || self.running() || self.phase == Phase::Reading
+        self.connect_rx.is_some() || self.scan_rx.is_some() || self.sign_in_rx.is_some() || self.google_wait.is_some() || self.google_check_rx.is_some() || self.running() || self.phase == Phase::Reading
     }
 
     /// Picks up what the other threads finished.
@@ -558,6 +611,7 @@ impl AppState {
                 self.signed_in(reply);
             }
         }
+        self.poll_google();
         if self.running() && self.runner.as_ref().is_some_and(|r| r.is_finished()) {
             self.runner = None;
             let error = self.work.as_ref().and_then(|w| w.job.error.lock().unwrap().clone());
@@ -592,7 +646,9 @@ impl AppState {
             DestKind::Photos => Place::Photos(false),
             DestKind::Google => {
                 // Read from disk: the command line may have signed in since the vault was unlocked here.
-                let Some((pw, _)) = &self.vault else { return Err(Some("Unlock the saved sign-ins to use Google Photos.".into())) };
+                let Some((pw, _)) = &self.vault else {
+                    return Err(Some(if self.data.has_vault() { "Unlock the saved sign-ins to use Google Photos.".into() } else { GOOGLE_SIGN_IN.into() }));
+                };
                 if self.data.open(pw).ok().and_then(|s| s.google).is_none() {
                     return Err(Some(GOOGLE_SIGN_IN.into()));
                 }
@@ -752,6 +808,7 @@ impl AppState {
             }
             Command::Unlock => self.dialog = Dialog::Password { creating: false, password: String::new(), again: String::new(), error: None, then: None },
             Command::Servers => self.dialog = Dialog::Servers,
+            Command::GoogleAccount => self.open_google(),
             Command::Settings => self.dialog = Dialog::Settings,
             Command::Help => self.dialog = Dialog::Help,
             Command::About => self.dialog = Dialog::About,
@@ -954,8 +1011,197 @@ impl AppState {
                 self.vault = Some((password, secrets));
                 self.dialog = Dialog::None;
                 self.connect_current();
+                // The Google Account sheet asked for the password: back to it, and on with what it was doing.
+                if let Some(then) = self.google_after_unlock.take() {
+                    self.open_google();
+                    match then {
+                        GoogleAfterUnlock::Import(client) => self.google_save_client(client),
+                        GoogleAfterUnlock::SignIn => self.google_sign_in(),
+                    }
+                }
             }
             Err(_) => self.dialog = retry(WRONG_PASSWORD, then),
+        }
+    }
+
+    // ---- Google Account ----
+
+    /// Opens the Google Account sheet with the client and sign-in as they are on disk (the command line may have
+    /// changed them), and checks in the background that Google still takes the sign-in.
+    fn open_google(&mut self) {
+        if let Some((pw, secrets)) = &mut self.vault {
+            if let Ok(disk) = self.data.open(pw) {
+                secrets.google = disk.google;
+                secrets.google_client = disk.google_client;
+            }
+        }
+        self.dialog = Dialog::GoogleAccount(GoogleSheet::default());
+        if let (Some(account), None) = (self.google_parts().1, &self.google_wait) {
+            let (tx, rx) = channel();
+            self.google_check_rx = Some(rx);
+            std::thread::spawn(move || {
+                let r = gs_core::google::Google::new(account, Endpoints::from_env()).token();
+                let _ = tx.send(r.err().filter(|e| gs_core::google::is_ended(e)));
+            });
+        }
+    }
+
+    /// The imported client and the sign-in, as the unlocked vault holds them.
+    fn google_parts(&self) -> (Option<GoogleClient>, Option<GoogleAccount>) {
+        match &self.vault {
+            Some((_, s)) => (s.google_client.clone(), s.google.clone()),
+            None => (None, None),
+        }
+    }
+
+    /// The sign-in address while the sheet waits for the browser.
+    pub fn google_link(&self) -> Option<String> {
+        self.google_wait.as_ref().map(|w| w.url.clone())
+    }
+
+    fn google_sheet(&mut self) -> Option<&mut GoogleSheet> {
+        match &mut self.dialog {
+            Dialog::GoogleAccount(sheet) => Some(sheet),
+            _ => None,
+        }
+    }
+
+    /// Saves a change to the Google fields: read from disk first, the servers kept as they are there.
+    fn google_save(&mut self, change: impl FnOnce(&mut Secrets)) -> Result<(), String> {
+        let Some((pw, secrets)) = &mut self.vault else { return Err("The saved sign-ins are locked.".into()) };
+        let disk = self.data.save_google(pw, change)?;
+        secrets.google = disk.google;
+        secrets.google_client = disk.google_client;
+        Ok(())
+    }
+
+    /// Import Client File… or a file dropped on the sheet: a Desktop client goes into the vault; anything else is
+    /// said under the client box and nothing changes.
+    fn google_import(&mut self, file: &std::path::Path) {
+        let client = std::fs::read_to_string(file).map_err(|e| format!("Can't read {} ({e}).", file.display())).and_then(|t| gs_core::google::read_client(&t));
+        match client {
+            Err(e) => {
+                if let Some(sheet) = self.google_sheet() {
+                    sheet.file_error = Some(e);
+                }
+            }
+            Ok(client) if self.vault.is_none() => self.google_unlock_first(GoogleAfterUnlock::Import(client)),
+            Ok(client) => self.google_save_client(client),
+        }
+    }
+
+    fn google_save_client(&mut self, client: GoogleClient) {
+        let r = self.google_save(|s| s.set_google_client(client));
+        if let Some(sheet) = self.google_sheet() {
+            sheet.file_error = r.err();
+            sheet.ended = None;
+        }
+        self.route_changed();
+    }
+
+    /// The saved sign-ins are locked (or there are none yet): ask for the Administrator Password, then go on.
+    fn google_unlock_first(&mut self, then: GoogleAfterUnlock) {
+        self.google_after_unlock = Some(then);
+        self.dialog = Dialog::Password { creating: !self.data.has_vault(), password: String::new(), again: String::new(), error: None, then: None };
+    }
+
+    /// Sign In with Google…: Google's page in the browser; a thread waits for it to come back.
+    fn google_sign_in(&mut self) {
+        if self.vault.is_none() {
+            self.google_unlock_first(GoogleAfterUnlock::SignIn);
+            return;
+        }
+        let Some(client) = self.google_parts().0 else { return };
+        if self.google_wait.is_some() {
+            return;
+        }
+        let endpoints = Endpoints::from_env();
+        let sign_in = match SignIn::start(&client.client_id, &endpoints) {
+            Ok(s) => s,
+            Err(e) => {
+                if let Some(sheet) = self.google_sheet() {
+                    sheet.ended = Some(e);
+                }
+                return;
+            }
+        };
+        let url = sign_in.url.clone();
+        crate::open_in_browser(&url);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = channel();
+        let stop = cancel.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(sign_in.finish_until(&client.client_id, &client.client_secret, &endpoints, Duration::from_secs(600), &stop));
+        });
+        if let Some(sheet) = self.google_sheet() {
+            sheet.ended = None;
+        }
+        self.google_wait = Some(GoogleWait { url, cancel, rx });
+    }
+
+    /// Stops waiting for the browser; nothing is saved.
+    fn google_cancel(&mut self) {
+        if let Some(w) = self.google_wait.take() {
+            w.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Sign Out: forgets the sign-in here and revokes it at Google (in the background; nothing is deleted).
+    fn google_sign_out(&mut self) {
+        let Some(account) = self.google_parts().1 else { return };
+        if self.google_save(|s| s.google = None).is_ok() {
+            std::thread::spawn(move || {
+                let _ = gs_core::google::revoke(&account.refresh_token, &Endpoints::from_env());
+            });
+        }
+        self.route_changed();
+    }
+
+    fn poll_google(&mut self) {
+        if let Some(w) = &self.google_wait {
+            if let Ok(r) = w.rx.try_recv() {
+                self.google_wait = None;
+                match r {
+                    Ok(account) => {
+                        let r = self.google_save(|s| s.google = Some(account));
+                        if let Some(sheet) = self.google_sheet() {
+                            sheet.ended = r.err();
+                        }
+                        self.route_changed();
+                    }
+                    Err(e) if e == gs_core::google::CANCELLED => {}
+                    Err(e) => {
+                        if let Some(sheet) = self.google_sheet() {
+                            sheet.ended = Some(e);
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(rx) = &self.google_check_rx {
+            if let Ok(refused) = rx.try_recv() {
+                self.google_check_rx = None;
+                if let Some(why) = refused {
+                    // Google ended the sign-in: forget it, and say so on the sheet.
+                    let _ = self.google_save(|s| s.google = None);
+                    if let Some(sheet) = self.google_sheet() {
+                        sheet.ended = Some(why);
+                    }
+                    self.route_changed();
+                }
+            }
+        }
+    }
+
+    /// Setup Guide: the built-in guide as a web page in the data folder's scratch, opened in the browser.
+    fn google_guide(&mut self) {
+        match crate::guide::write(&self.data.scratch()) {
+            Ok(file) => crate::open_in_browser(&file.display().to_string()),
+            Err(e) => {
+                if let Some(sheet) = self.google_sheet() {
+                    sheet.file_error = Some(e);
+                }
+            }
         }
     }
 
@@ -1059,7 +1305,7 @@ impl AppState {
         let (menu, _) = egui::containers::menu::MenuButton::from_button(Button::new("     ").min_size(vec2(34.0, 30.0))).ui(ui, |ui| {
             ui.set_min_width(240.0);
             item(ui, command, Command::Servers, true, "Servers…", "", "Your saved Immich servers: use one, sign in to another, or sign out.");
-            item(ui, command, Command::Servers, false, "Google Account…", "", "Your Google account for Google Photos and Takeout from Drive. It comes with the Google routes.");
+            item(ui, command, Command::GoogleAccount, true, "Google Account…", "", "Your own Google Cloud client and the Google sign-in, for Google Photos and Takeout in Google Drive.");
             item(ui, command, Command::Settings, true, "Settings…", &key(ui, &SETTINGS), "Light or dark, and where the app keeps its data.");
             ui.separator();
             ui.menu_button("Transfer", |ui| {
@@ -1701,6 +1947,11 @@ impl AppState {
                 next = Dialog::Password { creating, password: password.clone(), again: again.clone(), error, then: then.clone() };
                 if cancel || closed {
                     next = Dialog::None;
+                    if self.google_after_unlock.take().is_some() {
+                        self.dialog = Dialog::None;
+                        self.open_google();
+                        return;
+                    }
                     if let (true, Some(saved)) = (creating, then) {
                         self.dialog = Dialog::None;
                         self.keep_for_this_run(saved);
@@ -2003,6 +2254,163 @@ impl AppState {
                     };
                 }
             }
+            Dialog::GoogleAccount(sheet) => {
+                let (client, account) = self.google_parts();
+                let waiting = self.google_wait.is_some();
+                let mut act: Option<GoogleAct> = None;
+                // A client file dropped on the sheet is imported, as Import Client File… does.
+                let dropped = ui.ctx().input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).find(|p| !p.as_os_str().is_empty()));
+                if let (Some(file), false) = (dropped, waiting) {
+                    act = Some(GoogleAct::Import(file));
+                }
+                if !waiting && ui.ctx().input_mut(|i| i.consume_shortcut(&OPEN)) {
+                    act = Some(GoogleAct::Pick);
+                }
+                let closed = modal(ui, "google-account", SERVERS_SHEET, |ui| {
+                    sheet_title(ui, "Google Account");
+                    grey(ui, "Sending to Google Photos and reading Takeout from Google Drive need your own Google Cloud client. It is free and made once, in about ten minutes.");
+                    ui.add_space(14.0);
+                    field_label(ui, "Google Cloud client");
+                    match &client {
+                        None => {
+                            google_box(ui, RowIcon::Hollow, "No client imported", None, |ui| {
+                                row_title(ui, "No client imported");
+                                ui.label("The .json file Google Cloud gives you (step 6 of the guide).");
+                            }, |ui| {
+                                if ui.add_enabled(!waiting, Button::new("Import Client File…").min_size(WIDE_BUTTON)).on_hover_text(format!("Choose the .json file you downloaded from Google Cloud. You can also drop it here. ({})", keys(ui, &OPEN))).clicked() {
+                                    act = Some(GoogleAct::Pick);
+                                }
+                            });
+                        }
+                        Some(c) => {
+                            let id = short_id(&c.client_id);
+                            let hover = format!("The Google Cloud project and client ID you imported; the full client ID: {}", c.client_id);
+                            google_box(ui, RowIcon::Filled, &c.project_id, Some(&hover), |ui| {
+                                let mut job = egui::text::LayoutJob::default();
+                                job.append(&c.project_id, 0.0, egui::TextFormat { font_id: theme::bold(13.5), color: ui.visuals().strong_text_color(), ..Default::default() });
+                                job.append("Project", 14.0, egui::TextFormat::simple(FontId::proportional(13.5), theme::of(ui).secondary));
+                                ui.label(job);
+                                ui.label(format!("Client ID {id}"));
+                            }, |ui| {
+                                let r = ui.add_enabled(!waiting, Button::new("Replace Client File…").min_size(WIDE_BUTTON));
+                                let hover = "Import another client file. You'll need to sign in to Google again.";
+                                if r.on_hover_text(hover).on_disabled_hover_text(hover).clicked() {
+                                    act = Some(GoogleAct::Pick);
+                                }
+                            });
+                        }
+                    }
+                    if let Some(e) = &sheet.file_error {
+                        ui.add_space(2.0);
+                        problem(ui, e);
+                    }
+                    ui.add_space(16.0);
+                    field_label(ui, "Google account");
+                    let sign_in_button = |ui: &mut egui::Ui, act: &mut Option<GoogleAct>, enabled: bool| {
+                        let hover = "Opens Google's sign-in page in your browser.";
+                        if ui.add_enabled(enabled, Button::new("Sign In with Google…").min_size(WIDE_BUTTON)).on_hover_text(hover).on_disabled_hover_text("Import a client file first.").clicked() {
+                            *act = Some(GoogleAct::SignIn);
+                        }
+                    };
+                    if waiting {
+                        google_box(ui, RowIcon::Spinner, "Waiting for the browser…", None, |ui| {
+                            row_title(ui, "Waiting for the browser…");
+                            ui.label("Finish signing in on the Google page that opened.");
+                        }, |ui| {
+                            if ui.add(Button::new("Cancel").min_size(BUTTON_96)).on_hover_text(format!("Stop waiting for the browser; nothing is saved. ({})", keys(ui, &CANCEL))).clicked() {
+                                act = Some(GoogleAct::Cancel);
+                            }
+                            if ui.add(Button::new("Copy Link").min_size(BUTTON_96)).on_hover_text("Copy the sign-in address, to open it in a browser yourself.").clicked() {
+                                act = Some(GoogleAct::CopyLink);
+                            }
+                        });
+                    } else if account.is_some() {
+                        let hover = "What the app can do. In Google Photos it sees only what it added; in Drive it can read your files, and looks only for Takeout archives.";
+                        google_box(ui, RowIcon::Filled, "Signed in to Google", Some(hover), |ui| {
+                            row_title(ui, "Signed in to Google");
+                            ui.add_space(6.0);
+                            // Rows as tall as a line of text, not as a button.
+                            ui.spacing_mut().interact_size.y = 18.0;
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            for line in ["Adds photos and videos to Google Photos, in albums it makes", "Reads your Takeout archives in Google Drive"] {
+                                ui.horizontal(|ui| {
+                                    let (r, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
+                                    tick(ui, r.center());
+                                    ui.label(line);
+                                });
+                            }
+                        }, |ui| {
+                            if ui.add(Button::new("Sign Out").min_size(BUTTON_96)).on_hover_text("Sign out here and cancel the app's access at Google. Nothing is deleted.").clicked() {
+                                act = Some(GoogleAct::SignOut);
+                            }
+                        });
+                    } else if let Some(why) = &sheet.ended {
+                        google_box(ui, RowIcon::Problem, "Not signed in", None, |ui| {
+                            row_title(ui, "Not signed in");
+                            ui.add(egui::Label::new(why.as_str()).wrap());
+                        }, |ui| sign_in_button(ui, &mut act, true));
+                    } else {
+                        let line = if client.is_some() { "You sign in on Google's own page, in your browser." } else { "Import a client file first." };
+                        google_box(ui, RowIcon::Hollow, "Not signed in", None, |ui| {
+                            row_title(ui, "Not signed in");
+                            ui.label(line);
+                        }, |ui| sign_in_button(ui, &mut act, client.is_some()));
+                    }
+                    if let Some(ends) = account.as_ref().and_then(|a| a.ends_at).filter(|_| !waiting) {
+                        let day = chrono::DateTime::from_timestamp(ends, 0).map(|d| d.with_timezone(&chrono::Local).format("%-d %B").to_string()).unwrap_or_default();
+                        ui.add_space(16.0);
+                        let text = format!("Your client is in Testing, so Google ends this sign-in after 7 days (on {day}). Publishing it in Google Cloud stops that; the guide shows how.");
+                        let r = ui.scope(|ui| notice_line(ui, &text)).response;
+                        r.on_hover_text("Google Cloud, Audience, Publish app: then the sign-in lasts.");
+                    }
+                    buttons_gap(ui);
+                    ui.horizontal(|ui| {
+                        if ui.add(Button::new("Setup Guide").min_size(vec2(106.0, BUTTON.y))).on_hover_text("Open the step-by-step guide to making your Google Cloud client, in your browser.").clicked() {
+                            act = Some(GoogleAct::Guide);
+                        }
+                        button_row(ui, |ui| {
+                            let palette = theme::of(ui);
+                            let done = Button::new(RichText::new("Done").color(palette.content).font(theme::bold(13.5))).fill(ui.visuals().strong_text_color()).min_size(BUTTON_96);
+                            if ui.add(done).on_hover_text(format!("Close. ({})", keys(ui, &START))).clicked() {
+                                act = Some(GoogleAct::Done);
+                            }
+                        });
+                    });
+                    if !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                        act = Some(GoogleAct::Done);
+                    }
+                });
+                // esc: while waiting, it stops waiting (Cancel's key); otherwise it closes, as Done.
+                if closed && act.is_none() {
+                    act = Some(if waiting { GoogleAct::Cancel } else { GoogleAct::Done });
+                }
+                next = Dialog::GoogleAccount(sheet);
+                self.dialog = next.clone();
+                match act {
+                    None => {}
+                    Some(GoogleAct::Pick) => {
+                        if let Some(file) = rfd::FileDialog::new().set_title("Import Client File").add_filter("Google client file", &["json"]).pick_file() {
+                            self.google_import(&file);
+                        }
+                    }
+                    Some(GoogleAct::Import(file)) => self.google_import(&file),
+                    Some(GoogleAct::SignIn) => self.google_sign_in(),
+                    Some(GoogleAct::CopyLink) => {
+                        if let Some(url) = self.google_link() {
+                            ui.ctx().copy_text(url);
+                        }
+                    }
+                    Some(GoogleAct::Cancel) => self.google_cancel(),
+                    Some(GoogleAct::SignOut) => self.google_sign_out(),
+                    Some(GoogleAct::Guide) => self.google_guide(),
+                    Some(GoogleAct::Done) => {
+                        self.google_cancel();
+                        self.dialog = Dialog::None;
+                        self.route_changed();
+                    }
+                }
+                return;
+            }
             Dialog::Message(title, text) => {
                 let closed = modal(ui, "message", SHEET, |ui| {
                     sheet_title(ui, &title);
@@ -2256,6 +2664,105 @@ fn notice_with_option(ui: &mut egui::Ui, text: &str, option: &str, on: &mut bool
     });
 }
 
+/// The notice line with one button at its right (To = Google Photos with no sign-in). Returns whether it was clicked.
+fn notice_with_button(ui: &mut egui::Ui, text: &str, button: &str, hover: &str) -> bool {
+    let palette = theme::of(ui);
+    let mut clicked = false;
+    egui::Frame::new().fill(palette.card).stroke(Stroke::new(1.0, palette.separator)).corner_radius(6.0).inner_margin(egui::Margin { left: 10, right: 10, top: 4, bottom: 4 }).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+            let c = r.center();
+            let s = Stroke::new(1.2, palette.secondary);
+            ui.painter().circle_stroke(c, 6.5, s);
+            ui.painter().line_segment([c + vec2(0.0, -0.5), c + vec2(0.0, 3.5)], s);
+            ui.painter().circle_filled(c + vec2(0.0, -3.0), 0.8, palette.secondary);
+            ui.label(text);
+            ui.allocate_ui_with_layout(vec2(ui.available_width(), 24.0), Layout::right_to_left(Align::Center), |ui| {
+                if ui.add(Button::new(button).min_size(vec2(84.0, 24.0))).on_hover_text(hover).clicked() {
+                    clicked = true;
+                }
+            });
+        });
+    });
+    clicked
+}
+
+/// The mark at the left of a Google Account row.
+#[derive(Clone, Copy)]
+enum RowIcon {
+    Hollow,
+    Filled,
+    Spinner,
+    Problem,
+}
+
+/// A Google Account box: the mark, two lines (or more) and the buttons at the right. `hover`: the row's hover text,
+/// the box lit while the pointer is on its lines.
+fn google_box(ui: &mut egui::Ui, icon: RowIcon, label: &str, hover: Option<&str>, body: impl FnOnce(&mut egui::Ui), buttons: impl FnOnce(&mut egui::Ui)) {
+    let palette = theme::of(ui);
+    let key = egui::Id::unique(("google-box", label));
+    let last: Option<egui::Rect> = ui.ctx().data(|d| d.get_temp(key));
+    let lit = hover.is_some() && last.is_some_and(|r| ui.rect_contains_pointer(r));
+    let mut lines = egui::Rect::NOTHING;
+    let frame = egui::Frame::new().fill(if lit { palette.hover } else { palette.content }).stroke(Stroke::new(1.0, palette.separator)).corner_radius(8.0).inner_margin(egui::Margin { left: 12, right: 12, top: 9, bottom: 9 });
+    let shown = frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.add_space(20.0 - ui.spacing().item_spacing.x);
+            let block = ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                body(ui);
+            });
+            lines = block.response.rect;
+            let c = pos2(lines.left() - 14.0, lines.top() + 9.0);
+            let colour = ui.visuals().strong_text_color();
+            match icon {
+                RowIcon::Hollow => {
+                    ui.painter().circle_stroke(c, 4.5, Stroke::new(1.3, theme::of(ui).secondary));
+                }
+                RowIcon::Filled => {
+                    ui.painter().circle_filled(c, 4.5, colour);
+                }
+                RowIcon::Spinner => state_icon(ui, c, &Status::Active("Hashing".into(), 0.0)),
+                RowIcon::Problem => state_icon(ui, c, &Status::Failed(String::new())),
+            }
+            button_row(ui, buttons);
+        });
+    });
+    let rect = shown.response.rect;
+    // The row's own area: its lines, the whole height of the box, not its buttons.
+    let area = egui::Rect::from_min_max(rect.left_top(), pos2(lines.right() + 12.0, rect.bottom()));
+    ui.ctx().data_mut(|d| d.insert_temp(key, area));
+    if let Some(text) = hover {
+        let r = ui.interact(area, key.with("hover"), Sense::hover());
+        r.on_hover_text(text);
+    }
+}
+
+/// A Google Account row's first line, in bold.
+fn row_title(ui: &mut egui::Ui, text: &str) {
+    ui.label(RichText::new(text).font(theme::bold(13.5)).color(ui.visuals().strong_text_color()));
+}
+
+/// A plain tick, for the lines saying what the Google sign-in lets the app do.
+fn tick(ui: &egui::Ui, c: egui::Pos2) {
+    let s = Stroke::new(1.4, theme::of(ui).secondary);
+    ui.painter().line_segment([c + vec2(-4.5, 0.0), c + vec2(-1.5, 3.5)], s);
+    ui.painter().line_segment([c + vec2(-1.5, 3.5), c + vec2(4.5, -3.5)], s);
+}
+
+/// A client ID shortened in the middle, as Google's console shows long IDs: its start, "…", its domain.
+fn short_id(id: &str) -> String {
+    let chars: Vec<char> = id.chars().collect();
+    if chars.len() <= 40 {
+        return id.to_string();
+    }
+    let tail = "googleusercontent.com";
+    let end = if id.ends_with(tail) { tail.chars().count() } else { 21 };
+    format!("{}…{}", chars[..17].iter().collect::<String>(), chars[chars.len() - end..].iter().collect::<String>())
+}
+
 /// A line under a field saying what went wrong, with an exclamation mark.
 fn problem(ui: &mut egui::Ui, text: &str) {
     ui.horizontal_top(|ui| {
@@ -2278,6 +2785,9 @@ fn fine(ui: &mut egui::Ui, text: &str) {
 const SHEET: f32 = 470.0;
 const SERVERS_SHEET: f32 = 600.0;
 const BUTTON: egui::Vec2 = vec2(84.0, 28.0);
+/// The Google Account sheet's buttons, as wide as in its mockup.
+const WIDE_BUTTON: egui::Vec2 = vec2(156.0, 28.0);
+const BUTTON_96: egui::Vec2 = vec2(96.0, 28.0);
 const WRONG_PASSWORD: &str = "Wrong Administrator Password.";
 const DIFFER: &str = "The two passwords differ.";
 const RULE_8: &str = "Use at least 8 characters.";
@@ -2423,6 +2933,12 @@ mod tests {
         assert_eq!(tilde_in(r"C:\Users\me\Pictures", r"C:\Users\me"), r"~\Pictures");
         assert_eq!(tilde_in(r"D:\Photos", r"C:\Users\me"), r"D:\Photos");
         assert_eq!(tilde_in("/x", ""), "/x");
+    }
+
+    #[test]
+    fn a_client_id_is_shortened_in_the_middle() {
+        assert_eq!(short_id("204815550123-q7m3k2vd8rj5bn0e1ha6.apps.googleusercontent.com"), "204815550123-q7m3…googleusercontent.com");
+        assert_eq!(short_id("short.apps.googleusercontent.com"), "short.apps.googleusercontent.com");
     }
 
     #[test]
