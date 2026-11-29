@@ -49,7 +49,7 @@
   - [x] Mac
   - [x] Linux
   - [x] Windows
-- [ ] 2026-11-29: A small picture of the file when the pointer rests on a row of the main window's list ("is it possible to add a pop-up thumbnail view of a file if I hover the pointer over it in from the list?"), beside the row's hover text, for every source: photos, and a frame of videos where the system can give one.
-  - [ ] Mac
+- [ ] 2026-11-29: A small picture of the file when the pointer rests on a row of the main window's list ("is it possible to add a pop-up thumbnail view of a file if I hover the pointer over it in from the list?"), beside the row's hover text, for every source: photos, and a frame of videos where the system can give one. Built as 0.1.125: a 160-point picture left of the path (approved mockup), from the Mac's ImageIO, AVFoundation and PhotoKit, Windows' shell thumbnails, and on Linux the image crate, GNOME's thumbnail cache or GStreamer; Takeout .zip entries and Immich's own thumbnail on all three; a video shows a play mark and its length; no picture possible shows a plain mark.
+  - [x] Mac
   - [ ] Linux
-  - [ ] Windows
+  - [x] Windows
