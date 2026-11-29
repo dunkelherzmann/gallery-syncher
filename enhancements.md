@@ -49,3 +49,7 @@
   - [x] Mac
   - [x] Linux
   - [x] Windows
+- [ ] 2026-11-29: A small picture of the file when the pointer rests on a row of the main window's list ("is it possible to add a pop-up thumbnail view of a file if I hover the pointer over it in from the list?"), beside the row's hover text, for every source: photos, and a frame of videos where the system can give one.
+  - [ ] Mac
+  - [ ] Linux
+  - [ ] Windows

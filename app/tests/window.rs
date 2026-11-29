@@ -165,6 +165,18 @@ fn hover_row(h: &mut H<'_>, label: &str) {
     let r = h.get_by_label_contains(label).rect();
     h.hover_at(egui::pos2(r.center().x, r.bottom() - 4.0));
     h.run_steps(50);
+    // The preview loads on its own thread: wait for it, so the picture is the same every run.
+    let start = Instant::now();
+    loop {
+        let ctx = h.ctx.clone();
+        if st_mut(h).thumbs.settled(&ctx) {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "waited too long for the preview of {label}");
+        std::thread::sleep(Duration::from_millis(20));
+        h.step();
+    }
+    h.run_steps(5);
 }
 
 /// Takes the pointer off the window, for pictures that aren't about hovering.
@@ -1277,4 +1289,41 @@ fn a_drop_works_whatever_the_list_box_says() {
     assert_eq!(st(&h).settings.to, DestKind::Immich, "the destination stays");
     h.run_ok();
     shows(&h, "Unlock the saved servers to use Immich.");
+}
+
+#[test]
+fn resting_on_a_row_shows_a_preview_of_the_photo_or_video() {
+    let mut results = egui_kittest::SnapshotResults::default();
+    for (theme, mode) in THEMES {
+        let d = folder(&format!("preview-{mode}"));
+        let src = d.join("Family");
+        jpeg(&src, "IMG_5001.JPG");
+        std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/sample.mp4"), src.join("VID_5002.mp4")).unwrap();
+        std::fs::write(src.join("IMG_5003.JPG"), b"not really a photo").unwrap();
+        let s2 = src.clone();
+        let o2 = d.join("Copy");
+        let mut h = window(theme, d.join("data"), move |s| {
+            s.settings.from = SourceKind::Folder;
+            s.settings.from_folder = Some(s2.clone());
+            s.settings.to = DestKind::Folder;
+            s.settings.to_folder = Some(o2.clone());
+        });
+        wait(&mut h, "the scan", |s| s.phase == Phase::Ready);
+        // A photo: its picture beside the path.
+        hover_row(&mut h, "IMG_5001.JPG, 1.2 KB");
+        shows(&h, "Preview of IMG_5001.JPG");
+        picture(&mut h, &format!("preview-photo-{mode}"));
+        // A video: a frame where the system gives one (the Mac always), else the film mark.
+        hover_row(&mut h, "VID_5002.mp4, ");
+        if cfg!(target_os = "macos") {
+            shows(&h, "Preview of VID_5002.mp4");
+        }
+        picture(&mut h, &format!("preview-video-{mode}"));
+        // A damaged file: the photo mark, and nothing else changes.
+        hover_row(&mut h, "IMG_5003.JPG, ");
+        shows(&h, "No preview of IMG_5003.JPG");
+        picture(&mut h, &format!("preview-none-{mode}"));
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
 }

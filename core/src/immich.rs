@@ -420,6 +420,14 @@ impl Server {
         Ok(out)
     }
 
+    /// The server's own small picture of an asset (`GET /assets/{id}/thumbnail`, WebP or JPEG), for previews.
+    pub fn thumbnail(&self, id: &str) -> Result<Vec<u8>, String> {
+        let resp = self.get(&format!("/assets/{id}/thumbnail?size=thumbnail")).call().map_err(explain)?;
+        let mut bytes = Vec::new();
+        resp.into_reader().take(8 * 1024 * 1024).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+        Ok(bytes)
+    }
+
     /// Writes an asset's original file to `to` (`GET /assets/{id}/original`).
     pub fn download(&self, id: &str, to: &mut dyn Write, progress: Option<Arc<AtomicU64>>) -> Result<u64, String> {
         let resp = self.get(&format!("/assets/{id}/original")).call().map_err(explain)?;

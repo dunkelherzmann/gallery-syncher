@@ -120,3 +120,32 @@ Findings fnd_20 to fnd_22 are this round's (`.investigation/design-refs.cany`, n
 | G14 | A wrong file shows one error line under the client box (`google-account-wrong-file`) | The guide's "Web application" client error; the Sign In sheet's line in place (S7, P2) | Take: says which kind of client to make and where in the guide; nothing changes. |
 | G15 | Main window, To = Google Photos with no sign-in: the notice line says so, with Sign In… opening Google Account… (`to-google-signed-out`) | The notice line (row 15) and its one control; the Takeout slot's "Not signed in" opening the sheet (row 19) | Ours: replaces the built footer text that sends the user to the command line; as built, nothing is scanned until signed in and the list says "Not signed in to Google"; Start waits for the sign-in. |
 | G13 | Several Google accounts, or service switches per account | GNOME and macOS (fnd_22) | Leave: one account per app, as the spec has one vault entry (question 3). |
+
+## Row hover preview (round 7, approved 2026-11-29)
+
+Asked by Herbert: "is it possible to add a pop-up thumbnail view of a file if I hover the pointer over it in from
+the list?" Apps looked at, and why: **Immich web timeline** (source read: `web/src/lib/components/assets/thumbnail/`
+`Thumbnail.svelte`, `VideoThumbnail.svelte`, `ImageThumbnail.svelte`; notes in
+`.investigation/design-refs/hover-preview/`), the destination most transfers go to and the best-known self-hosted
+photo grid. **Finder, File Explorer, GNOME Files, digiKam, Lightroom** from what they are known to ship, not looked
+at this round: none puts a picture in a list row's hover text (Finder and Lightroom use Quick Look / Loupe on a key,
+File Explorer a separate preview pane and a text-only infotip, GNOME Files no row tooltip, digiKam text tooltips
+over its own thumbnail grid). So the hover-box picture itself is ours to design; only the details below are
+borrowed. No Craft finding ids this round: the shared `design-refs.cany` was not opened while other sessions work
+on it.
+
+| # | Element | From, and why it's proven | Take, change or leave |
+|---|---|---|---|
+| R1 | A picture of the file in the row's hover box, left of the text, 160 px longest side | Asked by Herbert; no file list ships it (above), so it is ours | Ours: one box, not a second pop-up; the text stays as built. |
+| R2 | Video: its frame with a play mark and the length | Immich: play icon and `m:ss` / `h:mm:ss` length on every video thumbnail (`VideoThumbnail.svelte`) | Change: one small pill at the bottom right, not over the top edge; nothing plays (Immich plays on hover, too busy for a hover text). |
+| R3 | No picture possible: a plain photo or film mark in the tile | Immich shows a neutral grey box and an icon when a thumbnail fails | Take, without Immich's red alert icon: the text already gives a failed file's reason. |
+| R4 | Loading: an empty tile of the same size, no spinner | Immich: a grey `bg-gray-300` / dark `bg-gray-700` box (or thumbhash) until the image loads, then a 100 ms fade | Take the same-size quiet box; leave the fade and thumbhash (we have no hash for local files; the wait is short). |
+| R5 | Fixed 160 × 160 slot, picture fitted inside | Ours: the box must not jump while the picture loads or between rows | Ours. |
+| R6 | Where each source's picture comes from | Ours (sources note below) | Ours. |
+
+Sources (R6): **Folder** and **Apple Export**: the system's own thumbnailer (macOS Quick Look thumbnails, Windows
+Shell thumbnails, the freedesktop thumbnail cache on Linux, else our decoder for JPEG/PNG), video frames the same
+way. **Google Takeout**: `.zip` entries are read directly; `.tgz` is read start to end only, so no picture (mark);
+archives still on Google Drive: no picture. **Immich**: the server's own small thumbnail for the asset (one request,
+cached). **iCloud Photos (Mac)**: PhotoKit's thumbnail for the asset, local only, never downloading an original
+from iCloud for a hover; none on this Mac: mark.

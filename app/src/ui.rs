@@ -381,6 +381,8 @@ pub struct AppState {
     /// Whether Google still takes the sign-in, checked when the Google Account sheet opens: the refusal, if any.
     google_check_rx: Option<Receiver<Option<String>>>,
     google_after_unlock: Option<GoogleAfterUnlock>,
+    /// The list's hover previews.
+    pub thumbs: crate::thumbs::Thumbs,
 }
 
 impl AppState {
@@ -418,6 +420,7 @@ impl AppState {
             google_wait: None,
             google_check_rx: None,
             google_after_unlock: None,
+            thumbs: Default::default(),
         }
     }
 
@@ -1744,19 +1747,28 @@ impl AppState {
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
                 // egui stops clicks behind a sheet but not the hover text of hover-only items.
                 if self.dialog == Dialog::None {
+                    let (thumbs, server) = (&mut self.thumbs, self.server.as_ref());
                     response.on_hover_ui(|ui| {
-                        let mut head = match &item.asset.origin {
-                            gs_core::asset::Origin::File(p) => tilde(p),
-                            _ => item.asset.relative.clone(),
-                        };
-                        if let Some(t) = item.asset.taken {
-                            head.push_str(&format!(" · taken {}", t.format("%-d %b %Y")));
-                        }
-                        ui.label(RichText::new(head).font(theme::bold(13.5)));
-                        ui.label(format!("{}{}", size(item.asset.size), if item.asset.albums.is_empty() { String::new() } else { format!(" · albums: {}", item.asset.albums.join(", ")) }));
-                        if let Status::Failed(why) = &item.status {
-                            ui.label(why);
-                        }
+                        // A small picture of the file at the left, the text beside it, both at the top.
+                        ui.horizontal_top(|ui| {
+                            let preview = thumbs.get(ui.ctx(), &item.asset, server);
+                            preview_tile(ui, &item.asset, &preview);
+                            ui.add_space(4.0);
+                            ui.vertical(|ui| {
+                                let mut head = match &item.asset.origin {
+                                    gs_core::asset::Origin::File(p) => tilde(p),
+                                    _ => item.asset.relative.clone(),
+                                };
+                                if let Some(t) = item.asset.taken {
+                                    head.push_str(&format!(" · taken {}", t.format("%-d %b %Y")));
+                                }
+                                ui.label(RichText::new(head).font(theme::bold(13.5)));
+                                ui.label(format!("{}{}", size(item.asset.size), if item.asset.albums.is_empty() { String::new() } else { format!(" · albums: {}", item.asset.albums.join(", ")) }));
+                                if let Status::Failed(why) = &item.status {
+                                    ui.label(why);
+                                }
+                            });
+                        });
                     });
                 }
             }
@@ -2509,6 +2521,64 @@ fn state_words(s: &Status, text: Color32, weak: Color32) -> (String, Color32) {
         Status::AlreadyThere => ("Already there".into(), weak),
         Status::Failed(why) => (format!("Failed: {}", short_reason(why)), text),
     }
+}
+
+/// The hover preview's tile: a fixed 160-point square in the card colour, with the picture fitted inside (a video's
+/// with a play mark and its length), empty while loading, or the photo or film mark when there is no picture.
+fn preview_tile(ui: &mut egui::Ui, asset: &gs_core::asset::Asset, preview: &crate::thumbs::Preview) {
+    use crate::thumbs::Preview;
+    use gs_core::asset::Kind;
+    let palette = theme::of(ui);
+    let (tile, response) = ui.allocate_exact_size(vec2(160.0, 160.0), Sense::hover());
+    let p = ui.painter();
+    p.rect(tile, 4.0, palette.card, Stroke::new(1.0, palette.separator), egui::StrokeKind::Inside);
+    let video = asset.kind == Kind::Video;
+    let label = match preview {
+        Preview::Ready(texture) => {
+            let size = texture.size_vec2();
+            let scale = (158.0 / size.x).min(158.0 / size.y);
+            let shown = egui::Rect::from_center_size(tile.center(), size * scale);
+            p.image(texture.id(), shown, egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            if video {
+                // The pill: a play mark, and the length when known.
+                let length = asset.duration_ms.map(clock);
+                let font = theme::bold(11.5);
+                let text_w = length.as_ref().map(|l| ui.painter().layout_no_wrap(l.clone(), font.clone(), Color32::WHITE).size().x + 4.0).unwrap_or(0.0);
+                let pill = egui::Rect::from_min_max(pos2(shown.right() - 6.0 - 22.0 - text_w, shown.bottom() - 6.0 - 20.0), shown.right_bottom() - vec2(6.0, 6.0));
+                p.rect_filled(pill, 10.0, Color32::from_black_alpha(170));
+                let c = pos2(pill.left() + 12.0, pill.center().y);
+                p.add(egui::Shape::convex_polygon(vec![c + vec2(-3.5, -5.0), c + vec2(5.5, 0.0), c + vec2(-3.5, 5.0)], Color32::WHITE, Stroke::NONE));
+                if let Some(l) = length {
+                    p.text(pos2(pill.left() + 21.0, pill.center().y), Align2::LEFT_CENTER, l, font, Color32::WHITE);
+                }
+            }
+            format!("Preview of {}", asset.filename)
+        }
+        Preview::Loading => format!("Loading the preview of {}", asset.filename),
+        Preview::None => {
+            let stroke = Stroke::new(1.5, palette.secondary.gamma_multiply(0.6));
+            let c = tile.center();
+            let frame = egui::Rect::from_center_size(c, vec2(44.0, 34.0));
+            p.rect_stroke(frame, 4.0, stroke, egui::StrokeKind::Middle);
+            if video {
+                // A film mark: the frame with a play mark inside.
+                p.add(egui::Shape::convex_polygon(vec![c + vec2(-5.0, -8.0), c + vec2(9.0, 0.0), c + vec2(-5.0, 8.0)], Color32::TRANSPARENT, stroke));
+            } else {
+                // A photo mark: hills and a sun.
+                p.line(vec![frame.left_bottom() + vec2(4.0, -5.0), c + vec2(-6.0, 1.0), c + vec2(2.0, 8.0), c + vec2(9.0, 3.0), frame.right_bottom() + vec2(-4.0, -5.0)], stroke);
+                p.circle_stroke(c + vec2(10.0, -7.0), 3.5, stroke);
+            }
+            format!("No preview of {}", asset.filename)
+        }
+    };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &label));
+}
+
+/// A video's length as a clock shows it: `0:07`, `1:42`, `1:02:10`.
+fn clock(ms: u64) -> String {
+    let s = ms / 1000;
+    let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
+    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
 }
 
 /// The short reason for the State column; the full message is in the row's hover text.

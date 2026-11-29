@@ -291,3 +291,29 @@ Belongs with part 3 (route row) and part 4 (notice line) of the main window abov
   back, the source is scanned and Start becomes the default button.
 - The same line and button show for From = Google Takeout with Google Drive chosen ("Not signed in to Google. Sign
   in to read Takeout from Google Drive."), not drawn.
+
+## Row hover preview (round 7, approved 2026-11-29)
+
+Mockups: `hover-thumbnail-photo-*` (a photo), `hover-thumbnail-video-*` (a video), `hover-thumbnail-none-*` (no
+picture possible: a photo inside a `.tgz` Takeout archive). Rows R1 to R6 in `references.md`.
+
+- **Where:** inside the row's existing hover box (row 7's hover text), never a second box. The picture sits left of
+  the text, both top-aligned; the text is unchanged (bold full path, size, albums, the failure reason when failed).
+  Left, not above: the text is two to four short lines, so a picture above would make the box twice as tall and
+  cover more rows; left keeps it one picture high.
+- **Size:** a fixed 160 × 160 slot (a quiet tile in the panel colour, thin border, small round corners). The picture
+  fits inside with its aspect kept: 160 wide for landscape, 160 tall for portrait, centred. The slot never changes
+  size, so the box never jumps between loading, picture and no picture.
+- **Video:** its first frame (or a frame from about a second in, if the first is black), with a small dark pill at
+  the picture's bottom right holding a white play mark and the length (`1:42`, `12:05`, `1:02:10`). Length unknown:
+  the play mark alone. Nothing plays.
+- **Live Photo pairs:** the photo row shows the still; the `.MOV` row shows its frame with the play mark.
+- **Loading** (usually under a quarter second): the same empty tile, without a mark and without a spinner; the
+  picture replaces it in place when ready. Not drawn separately: it is the `none` tile minus its mark. Pictures
+  are made off the UI thread, at most 160 px, and the last few hundred are kept, so moving back over a row shows
+  its picture at once.
+- **No picture possible** (inside a `.tgz`, damaged or unreadable file, a format the system can't draw, an iCloud
+  original not on this Mac, Takeout still on Google Drive): the tile keeps a plain photo mark (or a film mark for a
+  video), in the faint text colour. No error wording; a failed file's reason is already in the text.
+- **Hover-text table:** the "Row" entry reads "Path, size, albums and the full server message when it failed, beside
+  a small picture of the file."

@@ -6,6 +6,7 @@ pub mod guide;
 pub mod keep_on_top;
 pub mod mcp;
 pub mod theme;
+pub mod thumbs;
 pub mod ui;
 pub mod window;
 

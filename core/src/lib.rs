@@ -15,6 +15,7 @@ pub mod state;
 pub mod store;
 pub mod takeout;
 pub mod takeout_match;
+pub mod thumb;
 pub mod transfer;
 pub mod vault;
 pub mod xmp;
