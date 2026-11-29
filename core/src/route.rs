@@ -23,6 +23,10 @@ pub enum Place {
     Photos(bool),
     /// Apple's data export of iCloud Photos: its `.zip` parts or the folders they unpack to. A source only.
     AppleExport(Vec<PathBuf>),
+    /// Google Photos, through the user's own Google sign-in (spec 3.5). A destination only: Google lets an app read
+    /// back only what it made. With an album name, everything goes into that one app-made album; without, into
+    /// albums named as at the source.
+    GooglePhotos(Option<String>),
 }
 
 impl Place {
@@ -36,9 +40,10 @@ impl Place {
             "immich" => Ok(Place::Immich(rest.split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect())),
             "folder" if !rest.is_empty() => Ok(Place::Folder(expand(rest))),
             "photos" | "icloud" => Ok(Place::Photos(rest == "edited-originals")),
+            "google" | "google-photos" => Ok(Place::GooglePhotos(Some(rest.trim()).filter(|a| !a.is_empty()).map(String::from))),
             "apple-export" if !rest.is_empty() => Ok(Place::AppleExport(rest.split(',').map(str::trim).filter(|s| !s.is_empty()).map(expand).collect())),
             "takeout" if !rest.is_empty() => Ok(Place::Takeout(rest.split(',').map(str::trim).filter(|s| !s.is_empty()).map(expand).collect())),
-            _ => Err(format!("\"{text}\" isn't a place. Use folder:<path>, immich, immich:<album>,<album> or takeout:<archive>,<archive> or apple-export:<zip>,<zip> or photos.")),
+            _ => Err(format!("\"{text}\" isn't a place. Use folder:<path>, immich, immich:<album>,<album> or takeout:<archive>,<archive> or apple-export:<zip>,<zip> or photos or google.")),
         }
     }
 
@@ -110,10 +115,12 @@ pub fn source(place: &Place, server: Option<&Server>) -> Result<Arc<dyn Source>,
             let types = server.and_then(|s| s.media_types().ok());
             Ok(Arc::new(crate::apple_export::AppleExportSource::new(inputs.clone(), types)))
         }
+        Place::GooglePhotos(_) => Err("Google Photos is only a destination: Google lets an app read back only what it made. To bring photos from Google, use a Google Takeout.".into()),
     }
 }
 
-pub fn destination(place: &Place, server: Option<&Server>, scratch: &Path) -> Result<Arc<dyn Destination>, String> {
+/// Builds the engine's destination. `google` is the signed-in Google account, when there is one.
+pub fn destination(place: &Place, server: Option<&Server>, google: Option<&crate::store::GoogleAccount>, scratch: &Path) -> Result<Arc<dyn Destination>, String> {
     match place {
         Place::Folder(root) => Ok(Arc::new(FolderDestination { root: root.clone() })),
         Place::Immich(_) => {
@@ -126,9 +133,17 @@ pub fn destination(place: &Place, server: Option<&Server>, scratch: &Path) -> Re
         Place::Photos(_) => Ok(Arc::new(crate::photos::PhotosDestination::new(&scratch.join("photos")))),
         Place::Takeout(_) => Err("Google Takeout can only be a source. To send to Google Photos, choose Google Photos.".into()),
         Place::AppleExport(_) => Err("Apple's export can only be a source.".into()),
+        Place::GooglePhotos(one_album) => {
+            let account = google.ok_or(NOT_SIGNED_IN_GOOGLE)?;
+            let google = crate::google::Google::new(account.clone(), crate::google::Endpoints::from_env());
+            let mut dest = crate::google::GooglePhotosDestination::new(google);
+            dest.one_album = one_album.clone();
+            Ok(Arc::new(dest))
+        }
     }
 }
 
+pub const NOT_SIGNED_IN_GOOGLE: &str = "Not signed in to Google. Sign in first (gallery-syncher google-login).";
 pub const NOT_SIGNED_IN: &str = "Not signed in to an Immich server. Sign in first (gallery-syncher login <url> --email <email>).";
 
 /// The scan summary the window and `scan` show.
@@ -185,6 +200,22 @@ mod tests {
         assert!(Place::parse("dropbox").is_err());
         assert!(Place::parse("folder:").is_err());
         assert!(Place::Immich(vec![]).same_kind(&Place::Immich(vec!["a".into()])));
+    }
+
+    #[test]
+    fn google_photos_is_a_destination_that_needs_a_google_sign_in() {
+        assert_eq!(Place::parse("google").unwrap(), Place::GooglePhotos(None));
+        assert_eq!(Place::parse("google-photos").unwrap(), Place::GooglePhotos(None));
+        assert_eq!(Place::parse("google:Summer 2024").unwrap(), Place::GooglePhotos(Some("Summer 2024".into())));
+        assert!(!Place::GooglePhotos(None).needs_server());
+        let e = source(&Place::GooglePhotos(None), None).err().unwrap();
+        assert!(e.contains("only a destination"), "{e}");
+        let d = tempfile::tempdir().unwrap();
+        let e = destination(&Place::GooglePhotos(None), None, None, d.path()).err().unwrap();
+        assert!(e.contains("google-login"), "{e}");
+        let account = crate::store::GoogleAccount { client_id: "c".into(), client_secret: "s".into(), refresh_token: "r".into(), email: String::new() };
+        let dest = destination(&Place::GooglePhotos(None), None, Some(&account), d.path()).ok().unwrap();
+        assert_eq!(dest.describe(), "Google Photos");
     }
 
     #[test]

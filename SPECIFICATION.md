@@ -198,7 +198,9 @@ The same core as `gallery-syncher` on the command line: `servers`, `login <url> 
 `use <name>`, `scan`, `upload <folder>`, `download <folder>` (`--album`, repeatable), `import-takeout
 <archive>...`, `photos-to-immich`, `immich-to-photos`, `transfer --from <place> --to <place>` for any route,
 `albums` (automatic albums: `albums create [--name <name>]...`, `albums skip --name <name>`), `google-client [<file.json>]` (imports the user's own Google OAuth client,
-made with `docs/google-cloud-setup.md`, into the vault; never prints its secret), `mcp`, and `status`,
+made with `docs/google-cloud-setup.md`, into the vault; never prints its secret), `google-login` (signs in to
+Google in the browser with that client) and `google-logout`, `immich-to-google` and `photos-to-google` (`--to
+google` for any other source), `mcp`, and `status`,
 each with `--json`. Moving commands take `--limit <n>` to move only the first n files. Places are written
 `folder:<path>` (or a bare path, `C:\Pictures` on Windows), `immich`, `immich:<album>,<album>`, `photos` (the Mac's
 Photos library, or the iCloud for Windows folder on Windows; `photos:edited-originals` also sends the original of

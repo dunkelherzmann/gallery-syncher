@@ -138,6 +138,16 @@ impl DataDir {
     }
 
     /// Back Up App Data: the vault (still sealed) and the state file in one file.
+    /// Saves the window's servers while keeping the Google client and sign-in as they are on disk: the window
+    /// holds the vault it unlocked earlier, and the command line may have signed in to Google since.
+    pub fn save_keeping_google(&self, password: &str, secrets: &mut Secrets) -> Result<(), String> {
+        if let Ok(disk) = self.open(password) {
+            secrets.google = disk.google;
+            secrets.google_client = disk.google_client;
+        }
+        self.save(password, secrets)
+    }
+
     pub fn back_up(&self, to: &Path) -> Result<(), String> {
         let read = |p: PathBuf| std::fs::read(&p).ok().map(|b| b.iter().map(|x| format!("{x:02x}")).collect::<String>());
         let v = serde_json::json!({ "app": "Gallery Syncher", "backup": 1, "vault": read(self.vault()), "state": read(self.state()) });
@@ -213,6 +223,22 @@ mod tests {
         assert!(back.remove_server("work"));
         assert_eq!(back.current, None);
         assert!(data.save("", &back).is_err());
+    }
+
+    #[test]
+    fn a_window_save_keeps_a_google_sign_in_made_since() {
+        let d = tempfile::tempdir().unwrap();
+        let data = DataDir { root: d.path().into() };
+        let mut window = Secrets::default();
+        data.save("pw-123456", &window).unwrap();
+        let mut cli = data.open("pw-123456").unwrap();
+        cli.google = Some(GoogleAccount { refresh_token: "rt".into(), ..Default::default() });
+        data.save("pw-123456", &cli).unwrap();
+        window.save_server(server("a"));
+        data.save_keeping_google("pw-123456", &mut window).unwrap();
+        let after = data.open("pw-123456").unwrap();
+        assert_eq!(after.google.unwrap().refresh_token, "rt");
+        assert_eq!(after.servers.len(), 1);
     }
 
     #[test]

@@ -33,6 +33,8 @@ const KEEP_ON_TOP: KeyboardShortcut = KeyboardShortcut::new(Modifiers { alt: tru
 #[cfg(target_os = "linux")]
 const KEEP_ON_TOP: KeyboardShortcut = KeyboardShortcut::new(Modifiers { shift: true, ..Modifiers::COMMAND }, Key::T);
 const SETTINGS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Comma);
+/// Until the Google Account sheet is built (its mockup waits for approval), the sign-in is on the command line.
+const GOOGLE_SIGN_IN: &str = "Not signed in to Google. Sign in with: gallery-syncher google-login";
 /// The footer's short line when iCloud Photos is chosen on Windows without iCloud for Windows.
 const ICLOUD_MISSING: &str = "iCloud for Windows isn't set up on this PC.";
 
@@ -91,19 +93,21 @@ pub enum DestKind {
     Immich,
     Photos,
     Folder,
+    Google,
 }
 
 impl DestKind {
     /// The To list. Linux can't write into iCloud Photos (spec 3.3), so it isn't offered there.
     #[cfg(not(target_os = "linux"))]
-    pub const ALL: &[DestKind] = &[DestKind::Immich, DestKind::Photos, DestKind::Folder];
+    pub const ALL: &[DestKind] = &[DestKind::Immich, DestKind::Photos, DestKind::Google, DestKind::Folder];
     #[cfg(target_os = "linux")]
-    pub const ALL: &[DestKind] = &[DestKind::Immich, DestKind::Folder];
+    pub const ALL: &[DestKind] = &[DestKind::Immich, DestKind::Google, DestKind::Folder];
     fn label(self) -> &'static str {
         match self {
             DestKind::Immich => "Immich",
             DestKind::Photos => "iCloud Photos",
             DestKind::Folder => "Folder",
+            DestKind::Google => "Google Photos",
         }
     }
 }
@@ -132,11 +136,13 @@ pub struct Settings {
     pub apple_export: Vec<PathBuf>,
     /// From iCloud Photos: also send the original of each edited photo (off by default; spec 3.2).
     pub edited_originals: bool,
+    /// To Google Photos: one album for everything; none means albums named as at the source.
+    pub google_album: Option<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { keep_on_top: false, appearance: Appearance::System, from: SourceKind::Folder, to: DestKind::Immich, from_folder: None, to_folder: None, takeout: Vec::new(), apple_export: Vec::new(), edited_originals: false }
+        Settings { keep_on_top: false, appearance: Appearance::System, from: SourceKind::Folder, to: DestKind::Immich, from_folder: None, to_folder: None, takeout: Vec::new(), apple_export: Vec::new(), edited_originals: false, google_album: None }
     }
 }
 
@@ -584,6 +590,14 @@ impl AppState {
             DestKind::Folder => Place::Folder(self.settings.to_folder.clone().ok_or(None)?),
             DestKind::Immich => Place::Immich(vec![]),
             DestKind::Photos => Place::Photos(false),
+            DestKind::Google => {
+                // Read from disk: the command line may have signed in since the vault was unlocked here.
+                let Some((pw, _)) = &self.vault else { return Err(Some("Unlock the saved sign-ins to use Google Photos.".into())) };
+                if self.data.open(pw).ok().and_then(|s| s.google).is_none() {
+                    return Err(Some(GOOGLE_SIGN_IN.into()));
+                }
+                Place::GooglePhotos(self.settings.google_album.clone())
+            }
         };
         if cfg!(windows) && (from.same_kind(&Place::Photos(false)) || to.same_kind(&Place::Photos(false))) && (self.icloud_check)().is_err() {
             // The notice line says why and how to set it up (icloud_notice).
@@ -630,12 +644,13 @@ impl AppState {
         let (tx, rx) = channel();
         self.scan_rx = Some(rx);
         let server = self.server.clone();
+        let google = self.vault.as_ref().and_then(|(pw, _)| self.data.open(pw).ok()).and_then(|s| s.google);
         let scratch = self.data.scratch();
         std::thread::spawn(move || {
             let r = (|| -> ScanResult {
                 let source = route::source(&from, server.as_ref())?;
                 *reading.lock().unwrap() = Some(source.clone());
-                let dest = route::destination(&to, server.as_ref(), &scratch)?;
+                let dest = route::destination(&to, server.as_ref(), google.as_ref(), &scratch)?;
                 let items = transfer::plan(&*source)?;
                 *job.items.lock().unwrap() = items;
                 transfer::check(&job, &*source, &*dest, &state)?;
@@ -731,7 +746,7 @@ impl AppState {
             Command::UseServer(name) => {
                 if let Some((pw, secrets)) = &mut self.vault {
                     secrets.current = Some(name);
-                    let _ = self.data.save(pw, secrets);
+                    let _ = self.data.save_keeping_google(pw, secrets);
                     self.connect_current();
                 }
             }
@@ -818,7 +833,7 @@ impl AppState {
             });
         }
         secrets.remove_server(name);
-        let _ = self.data.save(pw, secrets);
+        let _ = self.data.save_keeping_google(pw, secrets);
         self.connect_current();
     }
 
@@ -886,7 +901,7 @@ impl AppState {
             SignInReply::LoggedIn(Ok(saved)) => match &mut self.vault {
                 Some((pw, secrets)) => {
                     secrets.save_server(saved);
-                    let saved = self.data.save(pw, secrets);
+                    let saved = self.data.save_keeping_google(pw, secrets);
                     self.dialog = match saved {
                         Ok(()) => Dialog::None,
                         Err(e) => Dialog::Message("Not saved".into(), e),
@@ -946,6 +961,10 @@ impl AppState {
 
     /// The notice line for the route, when it has one.
     fn notice(&self) -> Option<String> {
+        // Said whenever Google Photos is the destination, signed in or not (spec 3.5).
+        if self.settings.to == DestKind::Google && self.work.as_ref().is_none_or(|w| w.dest.is_none()) {
+            return Some("Google Photos can't receive favourites.".into());
+        }
         let w = self.work.as_ref()?;
         let dest = w.dest.as_ref()?;
         let assets: Vec<_> = w.job.items.lock().unwrap().iter().map(|i| i.asset.clone()).collect();
@@ -1198,6 +1217,8 @@ impl AppState {
             } else if self.settings.to == DestKind::Photos {
                 ui.label(RichText::new("Albums named as at the source").color(theme::of(ui).secondary))
                     .on_hover_text("Each album at the source becomes a Photos album of the same name; missing ones are made.");
+            } else if self.settings.to == DestKind::Google {
+                self.google_album_picker(ui, running);
             }
             if self.settings.to == DestKind::Folder {
                 path_field(ui, self.settings.to_folder.as_ref(), "No folder chosen", 150.0, self.dialog == Dialog::None);
@@ -1207,6 +1228,30 @@ impl AppState {
                 }
             }
         });
+    }
+
+    /// To Google Photos: albums named as at the source (default), or one album for everything.
+    fn google_album_picker(&mut self, ui: &mut egui::Ui, running: bool) {
+        const NAMED: &str = "Albums named as at the source";
+        let mut album = self.settings.google_album.clone().unwrap_or_default();
+        let before = album.clone();
+        ui.add_enabled_ui(!running, |ui| {
+            theme::field_look(ui);
+            let shown = if album.trim().is_empty() { NAMED.to_string() } else { album.clone() };
+            let r = egui::ComboBox::from_id_salt("google_album").width(220.0).icon(combo_chevron).selected_text(shown).show_ui(ui, |ui| {
+                if ui.selectable_label(album.trim().is_empty(), NAMED).on_hover_text("Each album at the source becomes a Google Photos album of the same name, made by this app.").clicked() {
+                    album.clear();
+                }
+                ui.separator();
+                ui.label(RichText::new("Or one album for everything:").color(theme::of(ui).secondary));
+                ui.add(egui::TextEdit::singleline(&mut album).hint_text("Album name").desired_width(200.0));
+            });
+            r.response.on_hover_text("Which Google Photos albums the files go into. Google lets the app add only to albums it made.");
+        });
+        if album != before {
+            self.settings.google_album = Some(album.trim().to_string()).filter(|a| !a.is_empty());
+            self.route_changed();
+        }
     }
 
     fn album_picker(&mut self, ui: &mut egui::Ui, running: bool) {
@@ -1471,13 +1516,17 @@ impl AppState {
         ui.painter().line_segment([c + vec2(0.0, -26.0), c + vec2(7.0, -33.0)], stroke);
         ui.painter().line_segment([c + vec2(-12.0, -22.0), c + vec2(12.0, -22.0)], stroke);
         let text = reason.unwrap_or_else(|| "Choose a source, or drop a folder here".into());
-        let g = ui.painter().layout(text.clone(), FontId::proportional(14.0), palette.secondary, box_rect.width() - 30.0);
+        let mut job = egui::text::LayoutJob::simple(text.clone(), FontId::proportional(14.0), palette.secondary, box_rect.width() - 30.0);
+        job.halign = Align::Center;
+        let g = ui.painter().layout_job(job);
+        // A centred galley is drawn around its x; keep the reason's lines and the button below evenly apart.
         let at = egui::Rect::from_min_size(pos2(c.x - g.size().x / 2.0, c.y - 4.0), g.size());
-        ui.painter().galley(at.min, g, palette.secondary);
+        let below = at.bottom();
+        ui.painter().galley(pos2(c.x, at.min.y), g, palette.secondary);
         let r = ui.interact(at, ui.scope_id().with("empty"), Sense::hover());
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
         if matches!(self.settings.from, SourceKind::Folder | SourceKind::Takeout | SourceKind::AppleExport) && !self.running() && self.phase != Phase::Reading {
-            let b = ui.put(egui::Rect::from_center_size(c + vec2(0.0, 38.0), vec2(90.0, 26.0)), Button::new("Choose…"));
+            let b = ui.put(egui::Rect::from_center_size(pos2(c.x, (c.y + 38.0).max(below + 25.0)), vec2(90.0, 26.0)), Button::new("Choose…"));
             if b.on_hover_text("Choose the folder to read. You can also drop a folder on the window.").clicked() {
                 *command = Some(Command::ChooseSource);
             }

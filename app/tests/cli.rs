@@ -95,6 +95,120 @@ fn a_google_client_file_is_imported_into_the_vault_and_its_secret_never_printed(
     assert!(String::from_utf8_lossy(&o.stderr).contains("Desktop app"));
 }
 
+/// A stand-in for Google (token, uploads, albums, media items), answering by path until the test ends.
+fn fake_google() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::{Read, Write};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for c in l.incoming() {
+            let mut c = c.unwrap();
+            let log = log.clone();
+            std::thread::spawn(move || {
+                let mut got = Vec::new();
+                let mut buf = [0u8; 65536];
+                loop {
+                    let n = c.read(&mut buf).unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    got.extend_from_slice(&buf[..n]);
+                    let t = String::from_utf8_lossy(&got).to_string();
+                    if let Some(end) = t.find("\r\n\r\n") {
+                        let len: usize = t[..end].lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap())).unwrap_or(0);
+                        if got.len() >= end + 4 + len {
+                            break;
+                        }
+                    }
+                }
+                let req = String::from_utf8_lossy(&got).to_string();
+                let line = req.lines().next().unwrap_or("").to_string();
+                let reply = if line.starts_with("POST /token") && req.contains("grant_type=authorization_code") {
+                    r#"{"access_token":"at","expires_in":3600,"refresh_token":"rt-1"}"#.to_string()
+                } else if line.starts_with("POST /token") {
+                    r#"{"access_token":"at","expires_in":3600}"#.to_string()
+                } else if line.starts_with("POST /v1/uploads") {
+                    "upload-token".to_string()
+                } else if line.starts_with("GET /v1/albums") {
+                    r#"{"albums":[]}"#.to_string()
+                } else if line.starts_with("POST /v1/albums") {
+                    r#"{"id":"alb-1"}"#.to_string()
+                } else if line.starts_with("POST /v1/mediaItems:batchCreate") {
+                    let n = log.lock().unwrap().iter().filter(|r: &&String| r.starts_with("POST /v1/mediaItems")).count();
+                    format!(r#"{{"newMediaItemResults":[{{"mediaItem":{{"id":"item-{n}"}}}}]}}"#)
+                } else {
+                    "{}".to_string()
+                };
+                log.lock().unwrap().push(req);
+                let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
+            });
+        }
+    });
+    (url, seen)
+}
+
+#[test]
+fn google_photos_needs_a_client_and_a_sign_in_then_takes_a_folder_once() {
+    let d = tempfile::tempdir().unwrap();
+    let pics = d.path().join("pics");
+    jpeg(&pics, "a.jpg");
+    jpeg(&pics, "b.jpg");
+    let to_google = ["transfer", "--from", pics.to_str().unwrap(), "--to", "google", "--json"];
+    let o = gs(d.path(), &to_google, &[]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("google-login"), "{}", String::from_utf8_lossy(&o.stderr));
+    let o = gs(d.path(), &["google-login"], &[]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("google-client"));
+
+    let (url, seen) = fake_google();
+    let env = [("GALLERY_SYNCHER_GOOGLE_URL", url.as_str()), ("GALLERY_SYNCHER_NO_BROWSER", "1")];
+    let f = d.path().join("client.json");
+    std::fs::write(&f, r#"{"installed":{"client_id":"cid.apps.googleusercontent.com","project_id":"p","client_secret":"GOCSPX-s"}}"#).unwrap();
+    assert!(gs(d.path(), &["google-client", f.to_str().unwrap()], &env).status.success());
+
+    // Sign in: the app prints Google's address; the "browser" comes back to the loopback address with a code.
+    let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_gallery-syncher"));
+    c.args(["google-login"]).env("GALLERY_SYNCHER_DATA", d.path()).env("GALLERY_SYNCHER_PASSWORD", "admin-test");
+    for (k, v) in env {
+        c.env(k, v);
+    }
+    let mut child = c.stderr(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut err = std::io::BufReader::new(child.stderr.take().unwrap());
+    let mut line = String::new();
+    let auth = loop {
+        line.clear();
+        assert!(std::io::BufRead::read_line(&mut err, &mut line).unwrap() > 0, "no sign-in address printed");
+        if let Some(i) = line.find("http") {
+            break line[i..].trim().to_string();
+        }
+    };
+    let param = |k: &str| auth.split(['?', '&']).find_map(|kv| kv.strip_prefix(&format!("{k}="))).unwrap().to_string();
+    let redirect = param("redirect_uri").replace("%3A", ":").replace("%2F", "/");
+    let back = ureq::get(&format!("{redirect}/?state={}&code=the-code", param("state"))).call().unwrap().into_string().unwrap();
+    assert!(back.contains("Signed in"));
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let saved = gs_core::store::DataDir { root: d.path().into() }.open("admin-test").unwrap();
+    assert_eq!(saved.google.unwrap().refresh_token, "rt-1", "the lasting sign-in is in the vault");
+
+    let o = gs(d.path(), &to_google, &env);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(json(&o)["summary"]["done"], 2);
+    let uploads = seen.lock().unwrap().iter().filter(|r| r.starts_with("POST /v1/uploads")).count();
+    assert_eq!(uploads, 2);
+    // Google shows the app only what it made, so a second run goes by the app's record (CLAUDE.md, Herbert's rule).
+    let o = gs(d.path(), &to_google, &env);
+    assert_eq!(json(&o)["summary"]["already_there"], 2);
+    assert_eq!(seen.lock().unwrap().iter().filter(|r| r.starts_with("POST /v1/uploads")).count(), 2, "nothing sent twice");
+
+    let o = gs(d.path(), &["google-logout"], &env);
+    assert!(o.status.success());
+    assert!(gs_core::store::DataDir { root: d.path().into() }.open("admin-test").unwrap().google.is_none());
+}
+
 #[test]
 fn folder_to_folder_scans_then_transfers_once() {
     let d = tempfile::tempdir().unwrap();

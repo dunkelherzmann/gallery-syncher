@@ -241,6 +241,49 @@ fn a_folder_goes_to_another_folder_through_the_window() {
 }
 
 #[test]
+fn google_photos_is_in_the_to_list_and_says_when_google_isnt_signed_in() {
+    let mut results = egui_kittest::SnapshotResults::default();
+    for (theme, mode) in THEMES {
+        let d = folder(&format!("google-{mode}"));
+        let src = d.join("Family");
+        jpeg(&src, "IMG_4019.JPG");
+        let data = DataDir { root: d.join("data") };
+        data.save("admin-test", &gs_core::store::Secrets::default()).unwrap();
+        let s2 = src.clone();
+        let mut h = window(theme, d.join("data"), move |s| {
+            s.vault = Some(("admin-test".into(), gs_core::store::Secrets::default()));
+            // Unlocked, with no Immich server: the window as it is after typing the password.
+            s.dialog = Dialog::None;
+            s.server_state = ServerState::NoServer;
+            s.settings.from = SourceKind::Folder;
+            s.settings.from_folder = Some(s2.clone());
+            s.settings.to = DestKind::Google;
+            s.rescan = true;
+        });
+        wait(&mut h, "the reason Google can't be used", |s| matches!(&s.phase, Phase::Idle(Some(e)) if e.contains("google-login")));
+        away(&mut h);
+        picture(&mut h, &format!("google-not-signed-in-{mode}"));
+        // Signed in on the command line since the vault was unlocked: the window finds it on disk.
+        let mut on_disk = data.open("admin-test").unwrap();
+        on_disk.google = Some(gs_core::store::GoogleAccount { client_id: "c".into(), client_secret: "s".into(), refresh_token: "r".into(), email: String::new() });
+        data.save("admin-test", &on_disk).unwrap();
+        st_mut(&mut h).rescan = true;
+        wait(&mut h, "the scan", |s| s.phase == Phase::Ready);
+        shows(&h, "To transfer: 1");
+        away(&mut h);
+        picture(&mut h, &format!("to-google-{mode}"));
+        // The To picker is the second one.
+        h.query_all_by_role(egui::Role::ComboBox).nth(1).expect("the To picker").click();
+        h.run_ok();
+        shows(&h, "Google Photos");
+        away(&mut h);
+        picture(&mut h, &format!("to-list-{mode}"));
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
+}
+
+#[test]
 fn a_google_takeout_archive_goes_to_a_folder_with_a_note_for_files_it_cannot_match() {
     use std::io::Write;
     let mut results = egui_kittest::SnapshotResults::default();

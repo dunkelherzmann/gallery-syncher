@@ -38,7 +38,9 @@ Commands:
   immich-to-photos             Import from the current server into the Photos library (--album as for download).
   transfer --from <place> --to <place>
                                Any source to any destination. Places: folder:<path>, immich,
-                               immich:<album>,<album>, photos (photos:edited-originals also sends the
+                               immich:<album>,<album>, google (Google Photos, a destination only;
+                               google:<album> puts everything in one album),
+                               photos (photos:edited-originals also sends the
                                original of each edited photo), takeout:<archive>,<archive> and
                                apple-export:<zip>,<zip> (Apple's export of iCloud Photos; sources only).
                                scan takes --from and --to the same way.
@@ -49,6 +51,11 @@ Commands:
   google-client [<file.json>]  Import your own Google Cloud OAuth client (type “Desktop app”; how to make one:
                                docs/google-cloud-setup.md) into the saved sign-ins, or show the one imported.
                                Its secret is never printed.
+  google-login                 Sign in to Google in the browser (needs google-client first), for Google Photos.
+  google-logout                Sign out of Google (the imported client stays).
+  immich-to-google             Send the current server's photos and videos to Google Photos, into albums named as
+                               on Immich (--album as for download). photos-to-google does the same from the
+                               Photos library. Any source goes with transfer --to google.
   mcp                          Serve the same to an AI app (Claude Code and others) over MCP on stdin/stdout;
                                mcp --http <port> serves it at http://127.0.0.1:<port>/mcp with a token
                                (GALLERY_SYNCHER_MCP_TOKEN, or a new one printed at the start).
@@ -186,6 +193,8 @@ fn dispatch(a: Args) -> Out {
         "status" => status(&data, &a),
         "albums" => auto_albums(&data, &a),
         "google-client" => google_client(&data, &a),
+        "google-login" => google_login(&data, &a),
+        "google-logout" => google_logout(&data, &a),
         "mcp" if a.http.is_some() => {
             // The token comes from GALLERY_SYNCHER_MCP_TOKEN, or a new one is made and printed once.
             let token = std::env::var("GALLERY_SYNCHER_MCP_TOKEN").unwrap_or_else(|_| {
@@ -196,7 +205,7 @@ fn dispatch(a: Args) -> Out {
             crate::mcp::serve_http(&data, a.http.unwrap_or(0), &token).map(|_| (json!(null), String::new(), 0)).map_err(|e| Fail(e, 1))
         }
         "mcp" => crate::mcp::serve(&data).map(|_| (json!(null), String::new(), 0)).map_err(|e| Fail(e, 1)),
-        "scan" | "transfer" | "upload" | "download" | "import-takeout" | "import-apple-export" | "photos-to-immich" | "immich-to-photos" => {
+        "scan" | "transfer" | "upload" | "download" | "import-takeout" | "import-apple-export" | "photos-to-immich" | "immich-to-photos" | "immich-to-google" | "photos-to-google" => {
             let (from, to) = route_of(&a)?;
             move_files(&data, &a, from, to, a.command == "scan")
         }
@@ -222,6 +231,8 @@ fn route_of(a: &Args) -> Result<(Place, Place), Fail> {
         "download" => (format!("immich:{}", a.albums.join(",")), one_folder(a, "download")?),
         "photos-to-immich" => ("photos".to_string(), "immich".to_string()),
         "immich-to-photos" => (format!("immich:{}", a.albums.join(",")), "photos".to_string()),
+        "immich-to-google" => (format!("immich:{}", a.albums.join(",")), "google".to_string()),
+        "photos-to-google" => ("photos".to_string(), "google".to_string()),
         "scan" if a.from.is_none() => (one_folder(a, "scan")?, a.to.clone().unwrap_or_else(|| "immich".into())),
         _ => (
             a.from.clone().ok_or_else(|| usage(format!("{} needs --from <place>.", a.command)))?,
@@ -320,6 +331,46 @@ fn google_client(data: &DataDir, a: &Args) -> Out {
         }
         _ => Err(usage("google-client takes one file: gallery-syncher google-client <file.json>.")),
     }
+}
+
+/// `google-login`: signs in to Google in the browser with the imported client, and keeps the lasting sign-in in
+/// the vault. `GALLERY_SYNCHER_NO_BROWSER` only prints the address (for tests and machines with no browser).
+fn google_login(data: &DataDir, _a: &Args) -> Out {
+    const NO_CLIENT: &str = "Import your Google client first: gallery-syncher google-client <file.json> (docs/google-cloud-setup.md).";
+    if !data.has_vault() {
+        return Err(Fail(NO_CLIENT.into(), 1));
+    }
+    let (pw, mut secrets) = unlock(data)?;
+    let client = secrets.google_client.clone().ok_or_else(|| Fail(NO_CLIENT.into(), 1))?;
+    let endpoints = gs_core::google::Endpoints::from_env();
+    let sign_in = gs_core::google::SignIn::start(&client.client_id, &endpoints)?;
+    eprintln!("Sign in to Google in your browser. If it didn't open, go to:\n{}", sign_in.url);
+    if std::env::var_os("GALLERY_SYNCHER_NO_BROWSER").is_none() {
+        open_in_browser(&sign_in.url);
+    }
+    let account = sign_in.finish(&client.client_id, &client.client_secret, &endpoints, Duration::from_secs(600))?;
+    secrets.google = Some(account);
+    data.save(&pw, &secrets)?;
+    Ok((json!({ "signed_in": true, "project_id": client.project_id }), "Signed in to Google. Google Photos is ready as a destination (--to google).".into(), 0))
+}
+
+fn google_logout(data: &DataDir, _a: &Args) -> Out {
+    if !data.has_vault() {
+        return Ok((json!({ "signed_in": false }), "Not signed in to Google.".into(), 0));
+    }
+    let (pw, mut secrets) = unlock(data)?;
+    let was = secrets.google.take().is_some();
+    data.save(&pw, &secrets)?;
+    Ok((json!({ "signed_in": false }), if was { "Signed out of Google. The imported client stays." } else { "Not signed in to Google." }.into(), 0))
+}
+
+fn open_in_browser(url: &str) {
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(windows)]
+    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+    #[cfg(all(not(target_os = "macos"), not(windows)))]
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
 }
 
 fn login(data: &DataDir, a: &Args) -> Out {
@@ -430,6 +481,10 @@ pub(crate) fn current_server(data: &DataDir) -> Result<Server, Fail> {
         return Err(Fail(route::NOT_SIGNED_IN.into(), 1));
     }
     let (_, secrets) = unlock(data)?;
+    server_of(&secrets)
+}
+
+fn server_of(secrets: &Secrets) -> Result<Server, Fail> {
     let saved = secrets.current().ok_or_else(|| Fail(route::NOT_SIGNED_IN.into(), 1))?.clone();
     let s = connect(&saved)?;
     s.me().map_err(|_| Fail(format!("The sign-in to {} has ended. Sign in again with gallery-syncher login.", saved.name), 1))?;
@@ -476,9 +531,23 @@ fn album_line(p: &gs_core::albums::Planned) -> String {
 }
 
 fn move_files(data: &DataDir, a: &Args, from: Place, to: Place, scan_only: bool) -> Out {
-    let server = if from.needs_server() || to.needs_server() { Some(current_server(data)?) } else { None };
+    let needs_google = matches!(to, Place::GooglePhotos(_));
+    // One unlock for both sign-ins, so the Administrator Password is asked for once.
+    let secrets = if from.needs_server() || to.needs_server() || needs_google {
+        if !data.has_vault() {
+            return Err(Fail(if needs_google { route::NOT_SIGNED_IN_GOOGLE } else { route::NOT_SIGNED_IN }.into(), 1));
+        }
+        Some(unlock(data)?.1)
+    } else {
+        None
+    };
+    let server = match &secrets {
+        Some(s) if from.needs_server() || to.needs_server() => Some(server_of(s)?),
+        _ => None,
+    };
+    let google = secrets.as_ref().and_then(|s| s.google.clone());
     let source = route::source(&from, server.as_ref())?;
-    let dest = route::destination(&to, server.as_ref(), &data.scratch())?;
+    let dest = route::destination(&to, server.as_ref(), google.as_ref(), &data.scratch())?;
     let state = Arc::new(Mutex::new(State::load(&data.state())?));
     let mut items = transfer::plan(&*source)?;
     if let Some(n) = a.limit {

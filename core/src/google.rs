@@ -44,6 +44,16 @@ pub struct Endpoints {
     pub drive: String,
 }
 
+impl Endpoints {
+    /// Google's own addresses, or every service at `GALLERY_SYNCHER_GOOGLE_URL` (a local stand-in, for tests).
+    pub fn from_env() -> Endpoints {
+        match std::env::var("GALLERY_SYNCHER_GOOGLE_URL") {
+            Ok(url) if !url.is_empty() => Endpoints { auth: format!("{url}/auth"), token: format!("{url}/token"), photos: url.clone(), drive: url },
+            _ => Endpoints::default(),
+        }
+    }
+}
+
 impl Default for Endpoints {
     fn default() -> Self {
         Endpoints {
@@ -367,12 +377,14 @@ impl Google {
 /// with them; date and place come from inside the file; favourites can't be set.
 pub struct GooglePhotosDestination {
     pub google: Google,
+    /// Everything into this one app-made album, instead of albums named as at the source.
+    pub one_album: Option<String>,
     albums: Mutex<Option<HashMap<String, String>>>,
 }
 
 impl GooglePhotosDestination {
     pub fn new(google: Google) -> GooglePhotosDestination {
-        GooglePhotosDestination { google, albums: Mutex::new(None) }
+        GooglePhotosDestination { google, one_album: None, albums: Mutex::new(None) }
     }
 
     /// The id of the app-made album with this title, making it when missing.
@@ -402,9 +414,8 @@ impl Destination for GooglePhotosDestination {
 
     fn drops(&self, assets: &[Asset]) -> Vec<String> {
         let mut out = Vec::new();
-        if assets.iter().any(|a| a.favorite) {
-            out.push("Google Photos can't receive favourites.".to_string());
-        }
+        // Said whenever Google Photos is the destination (spec 3.5, design/layout.md notice line).
+        out.push("Google Photos can't receive favourites.".to_string());
         if assets.iter().any(|a| a.location.is_some() && a.sidecar.is_none()) {
             out.push("Google takes the date and place only from inside each file.".to_string());
         }
@@ -427,7 +438,7 @@ impl Destination for GooglePhotosDestination {
             return Ok(Sent::new("skipped:live-video"));
         }
         let token = self.google.upload_bytes(file, &asset.filename, progress)?;
-        let album = match asset.albums.first() {
+        let album = match self.one_album.as_ref().or(asset.albums.first()) {
             Some(t) => Some(self.album(t)?),
             None => None,
         };
@@ -551,6 +562,32 @@ mod tests {
         assert!(seen[2].starts_with("GET /v1/albums?pageSize=50&excludeNonAppCreatedData=true"));
         assert!(seen[3].starts_with("POST /v1/albums") && seen[3].contains("Beach 2019"));
         assert!(seen[4].contains("\"albumId\":\"alb-new\"") && seen[4].contains("\"description\":\"Sunset\""));
+    }
+
+    #[test]
+    fn one_chosen_album_takes_everything() {
+        let (url, h) = fake(vec![
+            r#"{"access_token":"at","expires_in":3600}"#,
+            "tok",
+            r#"{"albums":[]}"#,
+            r#"{"id":"alb-trip"}"#,
+            r#"{"newMediaItemResults":[{"mediaItem":{"id":"item-9"}}]}"#,
+        ]);
+        let ep = Endpoints { auth: url.clone(), token: format!("{url}/token"), photos: url.clone(), drive: url.clone() };
+        let mut dest = GooglePhotosDestination::new(Google::new(account(), ep));
+        dest.one_album = Some("Trip".into());
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("IMG_2.jpg");
+        std::fs::write(&file, b"x").unwrap();
+        let mut src = crate::folder::FolderSource::new(d.path(), None);
+        src.types.image.push(".jpg".into());
+        use crate::transfer::Source;
+        let mut asset = src.list().unwrap().remove(0);
+        asset.albums = vec!["Beach".into()];
+        dest.put(&asset, &file, None, &Arc::new(AtomicU64::new(0))).unwrap();
+        let seen = h.join().unwrap();
+        assert!(seen[3].contains("\"title\":\"Trip\"") && !seen[3].contains("Beach"), "{}", seen[3]);
+        assert!(seen[4].contains("\"albumId\":\"alb-trip\""));
     }
 
     #[test]
