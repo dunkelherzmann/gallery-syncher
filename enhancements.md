@@ -45,7 +45,7 @@
   - [ ] Mac
   - [ ] Linux
   - [ ] Windows
-- [ ] 2026-11-29: Drag and drop files and/or folders on the main window's list box to upload them ("Add the ability to drag and drop files and or folders inside this box to upload"): one or several files, folders, or a mix become the source for whatever To is chosen, whatever the box's message says. Built and installed as 0.1.104: the box reads "Choose a source, or drop files or folders here"; several items show as "N items" in the From slot; on Google Takeout or Apple Export, dropped archives and unpacked folders are that export. Linux waits on the Wayland drop bug in `bugs.md`.
+- [x] 2026-11-29: Drag and drop files and/or folders on the main window's list box to upload them ("Add the ability to drag and drop files and or folders inside this box to upload"): one or several files, folders, or a mix become the source for whatever To is chosen, whatever the box's message says. Built and installed as 0.1.104: the box reads "Choose a source, or drop files or folders here"; several items show as "N items" in the From slot; on Google Takeout or Apple Export, dropped archives and unpacked folders are that export. On Linux the window runs through XWayland (0.1.109) so drops reach it.
   - [x] Mac
-  - [ ] Linux
+  - [x] Linux
   - [x] Windows
