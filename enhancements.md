@@ -53,7 +53,7 @@
   - [x] Mac
   - [x] Linux
   - [x] Windows
-- [ ] 2026-11-29: The buttons at the bottom right in the order Start · Pause · Clear · Cancel, with a new Clear button that empties the list ("I noticed there currently is no quick way to do this").
-  - [ ] Mac
-  - [ ] Linux
-  - [ ] Windows
+- [x] 2026-11-29: The buttons at the bottom right in the order Start · Pause · Clear · Cancel, with a new Clear button that empties the list ("I noticed there currently is no quick way to do this"). Built as 0.1.131 (Mac) and 0.1.134 (Linux, Windows): Clear empties the list and forgets the source, back to the drop box; the destination stays; dimmed while running; also ☰ → Transfer → Clear (⌘K, Ctrl+K off the Mac).
+  - [x] Mac
+  - [x] Linux
+  - [x] Windows
