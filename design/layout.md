@@ -55,7 +55,7 @@ beside each PNG). Markers on the pictures match the rows of `references.md`.
    Retry Failed. The list holds every file found, so All = Photos + Videos.
 7. **Transfer list** (fills the window): tick box · state icon · Name · Size · State (bar and % while uploading;
    the short reason when failed). Grey row = the row under the pointer; its hover text gives the path, the date
-   taken and the full server message. Empty: "Choose a source, or drop a folder here" with Choose….
+   taken and the full server message. Empty: "Choose a source, or drop files or folders here" with Choose….
 8. **Footer:** overall bar, "N of M" (or "Paused · N of M", "Ready · M to transfer", "Nothing to transfer yet",
    "Reading archive 2 of 3" while a source is read), speed and time left · Cancel · Pause (Resume when paused) ·
    Start (the default button when ready, dimmed while running or with nothing to transfer).
@@ -151,7 +151,7 @@ centred).
 1. Title: Gallery Syncher Help.
 2. Numbered steps, as wide as the notice line under them:
    1. Sign in to your Immich server with the picker at the top left.
-   2. Choose From and To, or drop a folder on the window.
+   2. Choose From and To, or drop files or folders on the window.
    3. The figures show what will be transferred, and what the destination already has.
    4. Untick files you want to skip, then Start. Pause lets the files in progress finish; Cancel stops after them.
    5. Hover over a failed file to see why; Retry Failed tries every failed file again.
@@ -168,7 +168,7 @@ centred).
 | ☰ | Main menu: servers, Google account, settings, transfer commands, back up and restore. | — |
 | From picker | Where the photos and videos come from. | — |
 | Google Takeout source pop-up | Read the Takeout archives from Google Drive, or from files on this computer. | — |
-| Source Choose… | Choose the folder (or archives) to read. You can also drop a folder on the window. | ⌘O |
+| Source Choose… | Choose the folder (or archives) to read. You can also drop files or folders on the window. | ⌘O |
 | Album picker | Which albums to copy: all of them, or the ones you tick. | — |
 | To picker | Where they go. For Immich, the server chosen at the top. | — |
 | Album pop-up (To = Google Photos) | Which Google Photos albums the files go into (albums this app makes). | — |

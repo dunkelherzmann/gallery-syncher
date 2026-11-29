@@ -77,7 +77,9 @@ A source and destination that are the same place (Immich to Immich, Google to Go
 ### 3.1 Folder → Immich
 
 - The user picks a folder by button or by dropping it on the window. Subfolders are included, and hidden files and
-  folders are left out.
+  folders are left out. Files, several folders, or a mix of both can also be dropped on the window: they become the
+  source as one, for whatever destination is chosen (a dropped folder keeps its name at the front of its files' paths).
+  On Google Takeout or Apple Export, dropped archives and unpacked folders are that export instead.
 - Before uploading, the window shows how many photos and videos it found, their total size, and how many the server
   already has.
 

@@ -40,6 +40,117 @@ fn sidecar_for(file: &Path) -> Option<PathBuf> {
     None
 }
 
+/// Adds the photos and videos in `root` (subfolders included, hidden ones left out) to `out`, each relative path
+/// starting with `prefix`.
+fn scan(root: &Path, prefix: &str, types: &MediaTypes, out: &mut Vec<Asset>) -> Result<(), String> {
+    let walker = walkdir::WalkDir::new(root)
+        .follow_links(false)
+        .sort_by_file_name()
+        .into_iter()
+        .filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.'));
+    for entry in walker {
+        let entry = entry.map_err(|e| format!("Can't read part of the folder: {e}"))?;
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let path = entry.path().to_path_buf();
+        let relative = format!("{prefix}{}", path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/"));
+        if let Some(a) = file_asset(path, relative, types)? {
+            out.push(a);
+        }
+    }
+    Ok(())
+}
+
+/// One file as an asset, with its `.xmp` sidecar read; `None` when it isn't a photo or video.
+fn file_asset(path: PathBuf, relative: String, types: &MediaTypes) -> Result<Option<Asset>, String> {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let Some(kind) = types.kind(&asset::extension(&name)) else { return Ok(None) };
+    let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
+    let modified: DateTime<Utc> = meta.modified().map(DateTime::from).unwrap_or_else(|_| Utc::now());
+    let sidecar = sidecar_for(&path);
+    let mut a = Asset {
+        origin: Origin::File(path),
+        filename: name,
+        relative,
+        kind,
+        size: meta.len(),
+        modified,
+        taken: None,
+        location: None,
+        description: None,
+        favorite: false,
+        albums: Vec::new(),
+        sidecar: sidecar.clone(),
+        live_video: None,
+        is_live_video: false,
+        duration_ms: None,
+        archived: false,
+    };
+    if let Some(s) = sidecar.and_then(|s| std::fs::read_to_string(s).ok()) {
+        xmp::read_into(&s, &mut a);
+    }
+    Ok(Some(a))
+}
+
+/// Files and folders dropped on the window, read as one source: a folder's files keep its name at the front of their
+/// relative path, a file stands on its own.
+pub struct ItemsSource {
+    pub items: Vec<PathBuf>,
+    pub types: MediaTypes,
+}
+
+impl ItemsSource {
+    pub fn new(items: &[PathBuf], types: Option<MediaTypes>) -> ItemsSource {
+        ItemsSource { items: items.to_vec(), types: FolderSource::new(Path::new(""), types).types }
+    }
+}
+
+impl Source for ItemsSource {
+    fn describe(&self) -> String {
+        match self.items.as_slice() {
+            [one] => format!("{}", one.display()),
+            many => format!("the {} dropped items", many.len()),
+        }
+    }
+
+    fn list(&self) -> Result<Vec<Asset>, String> {
+        let mut out = Vec::new();
+        let mut found = false;
+        for item in &self.items {
+            let name = item.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            if item.is_dir() {
+                found = true;
+                scan(item, &format!("{name}/"), &self.types, &mut out)?;
+            } else if item.is_file() {
+                found = true;
+                if let Some(a) = file_asset(item.clone(), name, &self.types)? {
+                    out.push(a);
+                }
+            }
+        }
+        if !found {
+            return Err("The dropped files and folders aren't there any more.".into());
+        }
+        pair_live_photos(&mut out);
+        Ok(out)
+    }
+
+    fn sha1(&self, asset: &Asset, state: &Mutex<State>) -> Option<String> {
+        match &asset.origin {
+            Origin::File(p) => state.lock().unwrap().sha1(p).ok(),
+            _ => None,
+        }
+    }
+
+    fn fetch(&self, asset: &Asset, _scratch: &Path, _progress: &Arc<AtomicU64>) -> Result<PathBuf, String> {
+        match &asset.origin {
+            Origin::File(p) => Ok(p.clone()),
+            _ => Err("Not a file.".into()),
+        }
+    }
+}
+
 impl Source for FolderSource {
     fn describe(&self) -> String {
         format!("the folder {}", self.root.display())
@@ -49,47 +160,8 @@ impl Source for FolderSource {
         if !self.root.is_dir() {
             return Err(format!("The folder {} isn't there.", self.root.display()));
         }
-        let mut out: Vec<Asset> = Vec::new();
-        let walker = walkdir::WalkDir::new(&self.root)
-            .follow_links(false)
-            .sort_by_file_name()
-            .into_iter()
-            .filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.'));
-        for entry in walker {
-            let entry = entry.map_err(|e| format!("Can't read part of the folder: {e}"))?;
-            if !entry.file_type().is_file() {
-                continue;
-            }
-            let name = entry.file_name().to_string_lossy().to_string();
-            let Some(kind) = self.types.kind(&asset::extension(&name)) else { continue };
-            let meta = entry.metadata().map_err(|e| e.to_string())?;
-            let modified: DateTime<Utc> = meta.modified().map(DateTime::from).unwrap_or_else(|_| Utc::now());
-            let path = entry.path().to_path_buf();
-            let relative = path.strip_prefix(&self.root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
-            let sidecar = sidecar_for(&path);
-            let mut a = Asset {
-                origin: Origin::File(path),
-                filename: name,
-                relative,
-                kind,
-                size: meta.len(),
-                modified,
-                taken: None,
-                location: None,
-                description: None,
-                favorite: false,
-                albums: Vec::new(),
-                sidecar: sidecar.clone(),
-                live_video: None,
-                is_live_video: false,
-                duration_ms: None,
-                archived: false,
-            };
-            if let Some(s) = sidecar.and_then(|s| std::fs::read_to_string(s).ok()) {
-                xmp::read_into(&s, &mut a);
-            }
-            out.push(a);
-        }
+        let mut out = Vec::new();
+        scan(&self.root, "", &self.types, &mut out)?;
         pair_live_photos(&mut out);
         Ok(out)
     }
@@ -244,6 +316,32 @@ mod tests {
         assert!(list[1].is_live_video);
         assert!(list[2].favorite, "sidecar read");
         assert!(list[2].sidecar.is_some());
+    }
+
+    #[test]
+    fn dropped_files_and_folders_are_read_as_one_source() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path();
+        std::fs::create_dir_all(r.join("Trip/day 2")).unwrap();
+        std::fs::create_dir_all(r.join("loose")).unwrap();
+        for f in ["Trip/IMG_1.HEIC", "Trip/IMG_1.MOV", "Trip/day 2/IMG_2.jpg", "Trip/.x.jpg", "loose/IMG_3.png", "loose/IMG_3.png.xmp", "loose/IMG_4.mp4", "notes.txt"] {
+            std::fs::write(r.join(f), b"x").unwrap();
+        }
+        std::fs::write(r.join("loose/IMG_3.png.xmp"), "<x xmp:Rating=\"5\"/>").unwrap();
+        // A folder keeps its own name at the front; a file is on its own. A file that isn't a photo or video,
+        // and an item that isn't there, are left out.
+        let items = [r.join("Trip"), r.join("loose/IMG_3.png"), r.join("loose/IMG_4.mp4"), r.join("notes.txt"), r.join("gone.jpg")];
+        let source = ItemsSource::new(&items, None);
+        let list = source.list().unwrap();
+        let names: Vec<&str> = list.iter().map(|a| a.relative.as_str()).collect();
+        assert_eq!(names, ["Trip/IMG_1.HEIC", "Trip/IMG_1.MOV", "Trip/day 2/IMG_2.jpg", "IMG_3.png", "IMG_4.mp4"]);
+        assert_eq!(list[0].live_video, Some(1), "Live pair inside a dropped folder");
+        assert!(list[3].favorite && list[3].sidecar.is_some(), "a dropped file's sidecar is read");
+        assert_eq!(list[4].kind, Kind::Video);
+        assert_eq!(source.fetch(&list[3], r, &Arc::new(AtomicU64::new(0))).unwrap(), r.join("loose/IMG_3.png"));
+        assert_eq!(source.describe(), "the 5 dropped items");
+        // Nothing to read at all is an error, as a missing folder is.
+        assert!(ItemsSource::new(&[r.join("gone.jpg")], None).list().is_err());
     }
 
     #[test]

@@ -201,7 +201,7 @@ fn the_first_run_invites_to_choose_a_source() {
         let mut h = window(theme, d, |_| {});
         h.run_ok();
         shows(&h, "Server: Not signed in");
-        shows(&h, "Choose a source, or drop a folder here");
+        shows(&h, "Choose a source, or drop files or folders here");
         shows(&h, "Nothing to transfer yet");
         shows(&h, "Photos: —");
         shows(&h, "All 0");
@@ -1194,4 +1194,87 @@ fn importing_a_client_with_the_vault_locked_asks_for_the_password_first() {
     let on_disk = data.open("admin-test").unwrap();
     assert!(on_disk.google_client.is_some());
     assert_eq!(on_disk.servers.len(), 1);
+}
+
+/// Drops several files and folders on the window at once, as the Finder does.
+fn drop_all(h: &mut H<'_>, items: &[PathBuf]) {
+    for item in items {
+        h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(item.clone())));
+    }
+    h.run_ok();
+}
+
+#[test]
+fn files_and_folders_dropped_on_the_list_become_the_source_and_transfer() {
+    let mut results = egui_kittest::SnapshotResults::default();
+    for (theme, mode) in THEMES {
+        let d = folder(&format!("dropped-{mode}"));
+        let trip = d.join("Trip");
+        jpeg(&trip.join("Day 2"), "IMG_5001.JPG");
+        let loose = d.join("Loose");
+        let one = jpeg(&loose, "IMG_5002.JPG");
+        let movie = loose.join("IMG_5003.MOV");
+        std::fs::write(&movie, b"not really a movie").unwrap();
+        let notes = loose.join("notes.txt");
+        std::fs::write(&notes, b"not a photo").unwrap();
+        let out = d.join("Copy");
+        let o2 = out.clone();
+        // Google Takeout was the source: photos dropped on the list are no Takeout, so they become the source.
+        let mut h = window(theme, d.join("data"), move |s| {
+            s.settings.from = SourceKind::Takeout;
+            s.settings.to = DestKind::Folder;
+            s.settings.to_folder = Some(o2.clone());
+        });
+        h.run_ok();
+        let items = vec![trip.clone(), one.clone(), movie.clone(), notes.clone()];
+        drop_all(&mut h, &items);
+        assert_eq!(st(&h).settings.from, SourceKind::Folder);
+        assert_eq!(st(&h).settings.from_items, items);
+        wait(&mut h, "the scan", |s| s.phase == Phase::Ready);
+        shows(&h, "4 items");
+        shows(&h, "Photos: 2");
+        shows(&h, "Videos: 1");
+        shows(&h, "To transfer: 3");
+        away(&mut h);
+        picture(&mut h, &format!("dropped-items-{mode}"));
+        h.get_by_label("Start").click();
+        wait(&mut h, "the transfer", |s| matches!(s.phase, Phase::Finished(_)));
+        assert_eq!(st(&h).phase, Phase::Finished(None));
+        assert!(out.join("Trip/Day 2/IMG_5001.JPG").is_file() && out.join("IMG_5002.JPG").is_file() && out.join("IMG_5003.MOV").is_file());
+        // One dropped file alone is the source too, shown by its path.
+        drop_all(&mut h, std::slice::from_ref(&one));
+        assert_eq!(st(&h).settings.from_items, vec![one.clone()]);
+        wait(&mut h, "the scan of one file", |s| s.phase == Phase::Ready);
+        h.get_by_label_contains("Loose/IMG_5002.JPG");
+        shows(&h, "Already there: 1");
+        // One folder dropped alone is the folder to read, as before, in place of what was dropped.
+        drop_all(&mut h, std::slice::from_ref(&trip));
+        assert_eq!(st(&h).settings.from_folder, Some(trip.clone()));
+        assert!(st(&h).settings.from_items.is_empty(), "one dropped folder is the folder to read, as before");
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
+}
+
+#[test]
+fn a_drop_works_whatever_the_list_box_says() {
+    let d = folder("dropped-locked");
+    let photo = jpeg(&d.join("Loose"), "IMG_5101.JPG");
+    // Saved servers, still locked: the box says to unlock them to use Immich.
+    let mut secrets = Secrets::default();
+    secrets.save_server(saved("Home server", "http://127.0.0.1:9", "a@b.c"));
+    let data = DataDir { root: d.join("vaulted") };
+    data.save("admin pw", &secrets).unwrap();
+    let mut h = window(egui::Theme::Dark, data.root.clone(), |s| s.settings.from = SourceKind::Immich);
+    h.run_ok();
+    h.get_all_by_label("Cancel").last().unwrap().click();
+    h.run_ok();
+    assert_eq!(st(&h).dialog, Dialog::None);
+    shows(&h, "Unlock the saved servers to use Immich.");
+    drop_all(&mut h, std::slice::from_ref(&photo));
+    assert_eq!(st(&h).settings.from, SourceKind::Folder);
+    assert_eq!(st(&h).settings.from_items, vec![photo.clone()]);
+    assert_eq!(st(&h).settings.to, DestKind::Immich, "the destination stays");
+    h.run_ok();
+    shows(&h, "Unlock the saved servers to use Immich.");
 }

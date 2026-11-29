@@ -131,6 +131,8 @@ pub struct Settings {
     pub from: SourceKind,
     pub to: DestKind,
     pub from_folder: Option<PathBuf>,
+    /// Files and folders dropped on the window, read as one source in place of `from_folder`.
+    pub from_items: Vec<PathBuf>,
     pub to_folder: Option<PathBuf>,
     /// The Takeout archives (or unpacked folder) chosen on this computer.
     pub takeout: Vec<PathBuf>,
@@ -144,7 +146,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { keep_on_top: false, appearance: Appearance::System, from: SourceKind::Folder, to: DestKind::Immich, from_folder: None, to_folder: None, takeout: Vec::new(), apple_export: Vec::new(), edited_originals: false, google_album: None }
+        Settings { keep_on_top: false, appearance: Appearance::System, from: SourceKind::Folder, to: DestKind::Immich, from_folder: None, from_items: Vec::new(), to_folder: None, takeout: Vec::new(), apple_export: Vec::new(), edited_originals: false, google_album: None }
     }
 }
 
@@ -492,21 +494,10 @@ impl AppState {
                     }
                 }
             });
-            // A folder dropped on the window becomes the source.
+            // Files and folders dropped on the window become the source.
             let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
-            if let Some(dir) = dropped.into_iter().find(|p| p.is_dir()) {
-                if !self.running() {
-                    // On Google Takeout, a dropped folder is an unpacked Takeout; otherwise it is a folder to read.
-                    if self.settings.from == SourceKind::Takeout {
-                        self.settings.takeout = vec![dir];
-                    } else if self.settings.from == SourceKind::AppleExport {
-                        self.settings.apple_export = vec![dir];
-                    } else {
-                        self.settings.from = SourceKind::Folder;
-                        self.settings.from_folder = Some(dir);
-                    }
-                    self.route_changed();
-                }
+            if !dropped.is_empty() && !self.running() {
+                self.dropped(dropped);
             }
         }
 
@@ -632,6 +623,7 @@ impl AppState {
     /// The route as the core reads it, or why it can't be read yet.
     fn places(&self) -> Result<(Place, Place), Option<String>> {
         let from = match self.settings.from {
+            SourceKind::Folder if !self.settings.from_items.is_empty() => Place::Files(self.settings.from_items.clone()),
             SourceKind::Folder => Place::Folder(self.settings.from_folder.clone().ok_or(None)?),
             SourceKind::Immich => Place::Immich(self.chosen_albums.clone()),
             SourceKind::Takeout if self.settings.takeout.is_empty() => return Err(None),
@@ -667,6 +659,27 @@ impl AppState {
             }));
         }
         Ok((from, to))
+    }
+
+    /// Files and folders dropped on the window: on Google Takeout or Apple Export, archives and unpacked folders are
+    /// that export; anything else becomes the source as it is, one folder as the folder to read.
+    fn dropped(&mut self, items: Vec<PathBuf>) {
+        let all = |exts: &[&str]| items.iter().all(|p| p.is_dir() || exts.iter().any(|e| p.to_string_lossy().to_lowercase().ends_with(e)));
+        if self.settings.from == SourceKind::Takeout && all(&[".zip", ".tgz", ".tar.gz"]) {
+            self.settings.takeout = items;
+        } else if self.settings.from == SourceKind::AppleExport && all(&[".zip"]) {
+            self.settings.apple_export = items;
+        } else {
+            self.settings.from = SourceKind::Folder;
+            match items.as_slice() {
+                [one] if one.is_dir() => {
+                    self.settings.from_folder = Some(one.clone());
+                    self.settings.from_items.clear();
+                }
+                _ => self.settings.from_items = items,
+            }
+        }
+        self.route_changed();
     }
 
     fn route_changed(&mut self) {
@@ -745,6 +758,7 @@ impl AppState {
                     if let Some(dir) = rfd::FileDialog::new().set_title("Choose the folder to read").pick_folder() {
                         self.settings.from = SourceKind::Folder;
                         self.settings.from_folder = Some(dir);
+                        self.settings.from_items.clear();
                         self.route_changed();
                     }
                 }
@@ -1376,9 +1390,14 @@ impl AppState {
             }
             match self.settings.from {
                 SourceKind::Folder => {
-                    path_field(ui, self.settings.from_folder.as_ref(), "No folder chosen", 170.0, self.dialog == Dialog::None);
+                    let shown = match self.settings.from_items.as_slice() {
+                        [] => self.settings.from_folder.as_ref().map(|p| (tilde(p), p.display().to_string())),
+                        [one] => Some((tilde(one), one.display().to_string())),
+                        many => Some((format!("{} items", many.len()), many.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n"))),
+                    };
+                    path_field(ui, shown, "No folder chosen", 170.0, self.dialog == Dialog::None);
                     let b = ui.add_enabled(!running, Button::new("Choose…"));
-                    if b.on_hover_text(format!("Choose the folder to read. You can also drop a folder on the window. ({})", key(ui, &OPEN))).clicked() {
+                    if b.on_hover_text(format!("Choose the folder to read. You can also drop files or folders on the window. ({})", key(ui, &OPEN))).clicked() {
                         *command = Some(Command::ChooseSource);
                     }
                 }
@@ -1401,12 +1420,12 @@ impl AppState {
                     let all = parts.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n");
                     let colour = if parts.is_empty() { theme::of(ui).secondary } else { ui.visuals().text_color() };
                     ui.label(RichText::new(&text).color(colour)).on_hover_text(if all.is_empty() {
-                        "Apple's copy of your iCloud Photos, from privacy.apple.com (Request a copy of your data). Choose its .zip parts, or drop the unpacked folder on the window.".to_string()
+                        "Apple's copy of your iCloud Photos, from privacy.apple.com (Request a copy of your data). Choose its .zip parts, or drop them or the unpacked folder on the window.".to_string()
                     } else {
                         all
                     });
                     let b = ui.add_enabled(!running, Button::new("Choose…"));
-                    if b.on_hover_text(format!("Choose the .zip parts of Apple's export. You can also drop the unpacked folder on the window. ({})", key(ui, &OPEN))).clicked() {
+                    if b.on_hover_text(format!("Choose the .zip parts of Apple's export. You can also drop them, or the unpacked folder, on the window. ({})", key(ui, &OPEN))).clicked() {
                         *command = Some(Command::ChooseSource);
                     }
                 }
@@ -1427,9 +1446,9 @@ impl AppState {
                     };
                     let all = self.settings.takeout.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n");
                     let colour = if n == 0 { theme::of(ui).secondary } else { ui.visuals().text_color() };
-                    ui.label(RichText::new(&text).color(colour)).on_hover_text(if all.is_empty() { "Choose the archives, or drop the unpacked folder on the window.".to_string() } else { all });
+                    ui.label(RichText::new(&text).color(colour)).on_hover_text(if all.is_empty() { "Choose the archives, or drop them or the unpacked folder on the window.".to_string() } else { all });
                     let b = ui.add_enabled(!running, Button::new("Choose…"));
-                    if b.on_hover_text(format!("Choose the Takeout archives (.zip or .tgz). You can also drop an unpacked Takeout folder on the window. ({})", key(ui, &OPEN))).clicked() {
+                    if b.on_hover_text(format!("Choose the Takeout archives (.zip or .tgz). You can also drop them, or an unpacked Takeout folder, on the window. ({})", key(ui, &OPEN))).clicked() {
                         *command = Some(Command::ChooseSource);
                     }
                 }
@@ -1467,7 +1486,7 @@ impl AppState {
                 self.google_album_picker(ui, running);
             }
             if self.settings.to == DestKind::Folder {
-                path_field(ui, self.settings.to_folder.as_ref(), "No folder chosen", 150.0, self.dialog == Dialog::None);
+                path_field(ui, self.settings.to_folder.as_ref().map(|p| (tilde(p), p.display().to_string())), "No folder chosen", 150.0, self.dialog == Dialog::None);
                 let b = ui.add_enabled(!running, Button::new("Choose…"));
                 if b.on_hover_text(format!("Choose the folder to save into. ({})", key(ui, &OPEN_DEST))).clicked() {
                     *command = Some(Command::ChooseDestination);
@@ -1744,7 +1763,7 @@ impl AppState {
         });
     }
 
-    /// The empty list: "Choose a source, or drop a folder here", or why there is nothing to show.
+    /// The empty list: "Choose a source, or drop files or folders here", or why there is nothing to show.
     fn empty(&self, ui: &mut egui::Ui, command: &mut Option<Command>, why: Option<String>) {
         let area = ui.available_rect_before_wrap();
         let palette = theme::of(ui);
@@ -1763,7 +1782,7 @@ impl AppState {
         ui.painter().line_segment([c + vec2(0.0, -26.0), c + vec2(-7.0, -33.0)], stroke);
         ui.painter().line_segment([c + vec2(0.0, -26.0), c + vec2(7.0, -33.0)], stroke);
         ui.painter().line_segment([c + vec2(-12.0, -22.0), c + vec2(12.0, -22.0)], stroke);
-        let text = reason.unwrap_or_else(|| "Choose a source, or drop a folder here".into());
+        let text = reason.unwrap_or_else(|| "Choose a source, or drop files or folders here".into());
         let mut job = egui::text::LayoutJob::simple(text.clone(), FontId::proportional(14.0), palette.secondary, box_rect.width() - 30.0);
         job.halign = Align::Center;
         let g = ui.painter().layout_job(job);
@@ -1775,7 +1794,7 @@ impl AppState {
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
         if matches!(self.settings.from, SourceKind::Folder | SourceKind::Takeout | SourceKind::AppleExport) && !self.running() && self.phase != Phase::Reading {
             let b = ui.put(egui::Rect::from_center_size(pos2(c.x, (c.y + 38.0).max(below + 25.0)), vec2(90.0, 26.0)), Button::new("Choose…"));
-            if b.on_hover_text("Choose the folder to read. You can also drop a folder on the window.").clicked() {
+            if b.on_hover_text("Choose the folder to read. You can also drop files or folders on the window.").clicked() {
                 *command = Some(Command::ChooseSource);
             }
         }
@@ -2193,7 +2212,7 @@ impl AppState {
                     sheet_title(ui, &format!("{APP_NAME} Help"));
                     for (n, line) in [
                         "Sign in to your Immich server with the picker at the top left.",
-                        "Choose From and To, or drop a folder on the window.",
+                        "Choose From and To, or drop files or folders on the window.",
                         "The figures show what will be transferred, and what the destination already has.",
                         "Untick files you want to skip, then Start. Pause lets the files in progress finish; Cancel stops after them.",
                         "Hover over a failed file to see why; Retry Failed tries every failed file again.",
@@ -2610,10 +2629,11 @@ fn tilde_in(s: &str, home: &str) -> String {
 
 /// A folder path shown like a field, `~` for the home folder.
 /// `hint`: show the full path on hover (not while a sheet is open: egui lets hover texts through a sheet).
-fn path_field(ui: &mut egui::Ui, path: Option<&PathBuf>, empty: &str, width: f32, hint: bool) {
+/// A path as shown in a field and in full in its hover text, or the text for none.
+fn path_field(ui: &mut egui::Ui, shown: Option<(String, String)>, empty: &str, width: f32, hint: bool) {
     let palette = theme::of(ui);
-    let (text, colour) = match path {
-        Some(p) => (tilde(p), ui.visuals().text_color()),
+    let (text, colour) = match &shown {
+        Some((short, _)) => (short.clone(), ui.visuals().text_color()),
         None => (empty.to_string(), palette.secondary),
     };
     let (rect, response) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
@@ -2622,7 +2642,7 @@ fn path_field(ui: &mut egui::Ui, path: Option<&PathBuf>, empty: &str, width: f32
     job.wrap = egui::text::TextWrapping::truncate_at_width(width - 16.0);
     let g = ui.painter().layout_job(job);
     ui.painter().galley(pos2(rect.left() + 8.0, rect.center().y - g.size().y / 2.0), g, colour);
-    let full = path.map(|p| p.display().to_string()).unwrap_or_else(|| empty.to_string());
+    let full = shown.map(|(_, full)| full).unwrap_or_else(|| empty.to_string());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
     if hint {
         response.on_hover_text(full);

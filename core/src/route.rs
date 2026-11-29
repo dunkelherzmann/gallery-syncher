@@ -1,7 +1,7 @@
 //! Places a transfer can start from or go to, written as text for the command line (`folder:~/Pictures`,
 //! `immich`, `immich:Beach,Family`) and turned into the engine's sources and destinations.
 
-use crate::folder::{FolderDestination, FolderSource};
+use crate::folder::{FolderDestination, FolderSource, ItemsSource};
 use crate::immich::Server;
 use crate::immich_route::{ImmichDestination, ImmichSource};
 use crate::transfer::{Destination, Item, Source, Status};
@@ -13,6 +13,8 @@ use std::sync::Arc;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Place {
     Folder(PathBuf),
+    /// Files and folders dropped on the window, read as one source. A source only.
+    Files(Vec<PathBuf>),
     /// The current Immich server; album names to read (empty: everything). As a destination the albums are ignored:
     /// files go into albums named as at the source.
     Immich(Vec<String>),
@@ -86,6 +88,10 @@ pub fn source(place: &Place, server: Option<&Server>) -> Result<Arc<dyn Source>,
             let types = server.and_then(|s| s.media_types().ok());
             Ok(Arc::new(FolderSource::new(root, types)))
         }
+        Place::Files(items) => {
+            let types = server.and_then(|s| s.media_types().ok());
+            Ok(Arc::new(ItemsSource::new(items, types)))
+        }
         Place::Immich(names) => {
             let server = server.ok_or(NOT_SIGNED_IN)?;
             let mut ids = Vec::new();
@@ -133,6 +139,7 @@ pub fn destination(place: &Place, server: Option<&Server>, google: Option<&crate
         Place::Photos(_) => Ok(Arc::new(crate::photos::PhotosDestination::new(&scratch.join("photos")))),
         Place::Takeout(_) => Err("Google Takeout can only be a source. To send to Google Photos, choose Google Photos.".into()),
         Place::AppleExport(_) => Err("Apple's export can only be a source.".into()),
+        Place::Files(_) => Err("Dropped files can only be a source.".into()),
         Place::GooglePhotos(one_album) => {
             let account = google.ok_or(NOT_SIGNED_IN_GOOGLE)?;
             let google = crate::google::Google::new(account.clone(), crate::google::Endpoints::from_env());
