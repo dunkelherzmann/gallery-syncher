@@ -487,7 +487,16 @@ mod system {
                 }
             }
             let _ = DeleteObject(HGDIOBJ(bitmap.0));
-            out.filter(|p| fit(p.width, p.height) == (p.width, p.height))
+            // "Bigger size OK" can hand back more than was asked: make it small.
+            out.and_then(|p| {
+                let (w, h) = fit(p.width, p.height);
+                if (w, h) == (p.width, p.height) {
+                    return Some(p);
+                }
+                let full = image::RgbaImage::from_raw(p.width, p.height, p.rgba)?;
+                let small = image::imageops::thumbnail(&full, w, h);
+                Some(Picture { width: w, height: h, rgba: small.into_raw(), premultiplied: true })
+            })
         }
     }
 
