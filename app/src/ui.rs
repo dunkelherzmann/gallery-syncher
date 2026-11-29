@@ -790,6 +790,11 @@ impl AppState {
         match command {
             Command::ChooseSource if self.settings.from == SourceKind::Takeout => {
                 if !self.running() {
+                    // The Mac's panel can take the archives or an unpacked Takeout folder; the others take archives
+                    // (a folder is dropped on the window there).
+                    #[cfg(target_os = "macos")]
+                    let picked = rfd::FileDialog::new().set_title("Choose the Takeout archives or folder").pick_files_or_folders();
+                    #[cfg(not(target_os = "macos"))]
                     let picked = rfd::FileDialog::new().set_title("Choose the Takeout archives").add_filter("Takeout archives", &["zip", "tgz", "gz"]).pick_files();
                     if let Some(files) = picked.filter(|f| !f.is_empty()) {
                         self.settings.takeout = files;
@@ -1537,7 +1542,7 @@ impl AppState {
                     let colour = if n == 0 { theme::of(ui).secondary } else { ui.visuals().text_color() };
                     ui.label(RichText::new(&text).color(colour)).on_hover_text(if all.is_empty() { "Choose the archives, or drop them or the unpacked folder on the window.".to_string() } else { all });
                     let b = ui.add_enabled(!running, Button::new("Choose…"));
-                    if b.on_hover_text(format!("Choose the Takeout archives (.zip or .tgz). You can also drop them, or an unpacked Takeout folder, on the window. ({})", key(ui, &OPEN))).clicked() {
+                    if b.on_hover_text(format!("{} ({})", if cfg!(target_os = "macos") { "Choose the Takeout archives (.zip or .tgz) or an unpacked Takeout folder. You can also drop them on the window." } else { "Choose the Takeout archives (.zip or .tgz). You can also drop them, or an unpacked Takeout folder, on the window." }, key(ui, &OPEN))).clicked() {
                         *command = Some(Command::ChooseSource);
                     }
                 }
