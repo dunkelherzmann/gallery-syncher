@@ -89,5 +89,6 @@ findings fnd_1–17).
   shared function's signature changes, grep every caller in core/ and app/, src and tests.
 - winit 0.30 has file drag and drop on macOS, Windows and X11 only, never Wayland, and picks Wayland whenever
   WAYLAND_DISPLAY is set: so on Linux `window.rs` asks for X11 when DISPLAY is set (GNOME's XWayland, GNOME's title bar). A drop's files all come in one frame on macOS and Windows; kittest drops push to
-  `h.input_mut().dropped_files` (`drop_all` in window.rs). A synthetic Master Control drag doesn't start a GTK drag.
+  `h.input_mut().dropped_files` (`drop_all` in window.rs). A Master Control `drag` from Files tests a real drop
+  on the Linux machine (select several with ctrl-clicks first).
 - Inter off the Mac must be the variable font: a static Regular file silently draws every "semibold" as regular.
