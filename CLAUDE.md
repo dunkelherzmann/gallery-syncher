@@ -12,7 +12,7 @@ findings fnd_1–17).
   --force-device-scale-factor=2 --window-size=1100,720 --screenshot=$PWD/design/X.png file://$PWD/design/X.svg`.
 - `design/layout.md` (parts, hover texts, shortcuts) and `design/references.md` (idea sources) go with them.
 
-## Build state (branch `prototype`, local only)
+## Build state (branch `prototype`; public on GitHub as dunkelherzmann/gallery-syncher, `main` changes only by merged PR)
 - Done: `core/` (gs-core): `asset` (shared record), `immich` (client), `transfer` (engine: Source/Destination traits,
   3 workers, retries, Live pairs video-first), `folder` and `immich_route` (both directions), `xmp`, `state`,
   `vault`, `store` (data folder, vault-backed saved servers, back up/restore), `route` (places as text → sources and
@@ -55,14 +55,14 @@ findings fnd_1–17).
 - Next: PhotoKit (iCloud) both ways, Takeout from Drive, Google Photos upload, the other pairs, `.app` install.
 
 ## Linux (from branch `linux-port`, merged into `prototype`)
-- Worker clone `~/Projects/gallery-syncher` on machine `linux` (no remote: send commits as an incremental `git bundle`
+- Worker clone `~/Projects/gallery-syncher` on machine `linux` (send commits as an incremental `git bundle`
   with `mc-exec linux --put`, then `git fetch` it there). `linux/scripts/build.sh --install` builds and installs the
   Flatpak `org.gallerysyncher.app`; snapshots in `app/tests/snapshots-linux` (drawn on the worker, never on the Mac).
 - Apple Export source (`core/src/apple_export.rs`): in the From list on Linux (in place of iCloud Photos) and on Windows.
 
 ## Windows (from branch `windows-port`, merged into `prototype`)
 - Built and tested on the Windows worker through Master Control, in `%USERPROFILE%\Projects\gallery-syncher-windows`
-  (a clone of a git bundle: the repo has no remote; untracked `scripts\hosts.env` copied there). There:
+  (a clone of a git bundle; untracked `scripts\hosts.env` copied there). There:
   `cargo test --workspace`, and `windows\scripts\build.ps1 [-Install]`: `dist\Gallery Syncher.exe` (the window, no
   console: `app/src/bin/gallery-syncher-window.rs`) and `gallery-syncher.exe` (commands), copied to the Desktop;
   `-Install` puts both in Program Files with a Start menu entry and an Installed apps entry (`uninstall.ps1`).
@@ -100,3 +100,10 @@ findings fnd_1–17).
   (`SHCreateItemFromParsingName`; test paths built with `join("a/b")` have one), so `thumb.rs` swaps them; Linux
   loads GStreamer at run time with `libloading` (no headers on the worker, none in a portable binary). Window tests
   that hover a row go through `hover_row`, which waits for the preview's thread, or the picture changes run to run.
+
+## Releases
+- Public repo dunkelherzmann/gallery-syncher (`main` takes merged PRs only). A release: `macos/scripts/build.sh --zip`
+  on the Mac, `sh linux/scripts/build.sh --bundle` on the Linux worker, `windows\scripts\build.ps1` then
+  `package.ps1` on the Windows worker (Inno Setup 6), all at the same tagged commit; `SHA256SUMS.txt` over the five
+  files (the four builds and `windows/install-windows.ps1`), then `gh release create vX --latest`. Install from the release on each machine
+  (Windows: the README's `irm … | iex` line), never over an app Herbert has open.
