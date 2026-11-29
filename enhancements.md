@@ -57,11 +57,11 @@
   - [x] Mac
   - [x] Linux
   - [x] Windows
-- [ ] 2026-11-29: A Date column next to State in the main window's list, read from each file's own metadata ("Add a new column next to State, "Date" and make it so that it reads the date and time from the file's metadata"), and sorting the list by Name, Size, State and Date ("Add the ability to sort the list based on Name, Size, State, and Date").
+- [ ] 2026-11-29: A Date column next to State in the main window's list, read from each file's own metadata ("Add a new column next to State, "Date" and make it so that it reads the date and time from the file's metadata"), and sorting the list by Name, Size, State and Date ("Add the ability to sort the list based on Name, Size, State, and Date"). Built as 0.1.146 and installed on Linux; the Mac and Windows install once the open app there is closed.
   - [ ] Mac
-  - [ ] Linux
+  - [x] Linux
   - [ ] Windows
-- [ ] 2026-11-29: Google Drive as a destination ("Add the ability to send files into Google Drive into a Top level folder called Syncher and then use albums as sub-folders"): files go into a top-level Drive folder named Syncher, one sub-folder per album.
+- [ ] 2026-11-29: Google Drive as a destination ("Add the ability to send files into Google Drive into a Top level folder called Syncher and then use albums as sub-folders"): files go into a top-level Drive folder named Syncher, one sub-folder per album. Drive says what it already has; the capture date, description, favourite (as Drive's star) and an `.xmp` sidecar go with each file; needs a new Google sign-in (Drive's `drive.file` permission). Built as 0.1.146 and installed on Linux; the Mac and Windows install once the open app there is closed.
   - [ ] Mac
-  - [ ] Linux
+  - [x] Linux
   - [ ] Windows
