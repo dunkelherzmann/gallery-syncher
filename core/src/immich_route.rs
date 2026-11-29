@@ -118,7 +118,7 @@ impl Source for ImmichSource {
     fn fetch(&self, asset: &Asset, scratch: &Path, progress: &Arc<AtomicU64>) -> Result<PathBuf, String> {
         let Origin::Immich(id) = &asset.origin else { return Err("Not an Immich asset.".into()) };
         std::fs::create_dir_all(scratch).map_err(|e| e.to_string())?;
-        let path = scratch.join(&asset.filename);
+        let path = scratch.join(crate::asset::leaf_name(&asset.filename));
         let mut f = std::fs::File::create(&path).map_err(|e| e.to_string())?;
         self.server.download(id, &mut f, Some(progress.clone()))?;
         Ok(path)
@@ -157,7 +157,7 @@ impl Destination for ImmichDestination {
         let mut made = None;
         if a.sidecar.is_none() && (a.location.is_some() || a.description.is_some()) && !matches!(a.origin, Origin::Immich(_)) {
             std::fs::create_dir_all(&self.scratch).map_err(|e| e.to_string())?;
-            let p = self.scratch.join(format!("{}-{}.xmp", a.filename, std::process::id()));
+            let p = self.scratch.join(format!("{}-{}.xmp", crate::asset::leaf_name(&a.filename), std::process::id()));
             std::fs::write(&p, xmp::write(&a)).map_err(|e| e.to_string())?;
             a.sidecar = Some(p.clone());
             made = Some(p);

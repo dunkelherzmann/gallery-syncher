@@ -54,9 +54,7 @@ impl State {
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        let tmp = self.path.with_extension("tmp");
-        std::fs::write(&tmp, serde_json::to_vec(&self.data).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &self.path).map_err(|e| e.to_string())?;
+        crate::store::write_atomic(&self.path, &serde_json::to_vec(&self.data).map_err(|e| e.to_string())?)?;
         self.dirty = false;
         Ok(())
     }

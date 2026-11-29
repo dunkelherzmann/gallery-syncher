@@ -102,6 +102,9 @@ Claude Code, for example:
 claude mcp add gallery-syncher -e GALLERY_SYNCHER_PASSWORD=… -- "/Applications/Gallery Syncher.app/Contents/MacOS/gallery-syncher" mcp
 ```
 
+Be aware that this keeps the password in plain text in the assistant's settings file. A better way is on the list in
+[bugs.md](bugs.md).
+
 ## Building
 
 Every version builds from this repository with Rust (rustup).

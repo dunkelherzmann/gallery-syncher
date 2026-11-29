@@ -276,7 +276,7 @@ fn unlock(data: &DataDir) -> Result<(String, Secrets), Fail> {
 
 /// The current server, connected with its saved token.
 fn connect(s: &SavedServer) -> Result<Server, String> {
-    Ok(Server::connect(&s.url, s.trust_self_signed)?.with_token(&s.token))
+    Ok(Server::connect_pinned(&s.url, s.trust_self_signed, s.cert_pin.as_deref())?.with_token(&s.token))
 }
 
 fn server_json(s: &SavedServer, current: bool) -> Value {
@@ -374,7 +374,7 @@ fn login(data: &DataDir, a: &Args) -> Out {
     };
     let token = server.login(&email, &password).map_err(|e| if e.starts_with("Wrong") { format!("{e} Nothing was saved.") } else { e })?;
     let name = a.name.clone().unwrap_or_else(|| host(url));
-    let saved = SavedServer { name: name.clone(), url: gs_core::immich::normalise_url(url), email: email.clone(), token, trust_self_signed: a.trust };
+    let saved = SavedServer { name: name.clone(), url: gs_core::immich::normalise_url(url), email: email.clone(), token, trust_self_signed: a.trust, cert_pin: server.cert_pin() };
     secrets.save_server(saved.clone());
     data.save(&pw, &secrets)?;
     let text = format!("Signed in to {name} (Immich {}) as {email}. It is now the current server.", server.version);

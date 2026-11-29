@@ -17,6 +17,9 @@ pub struct SavedServer {
     pub token: String,
     #[serde(default)]
     pub trust_self_signed: bool,
+    /// The SHA-256 of the self-signed certificate trusted at sign-in (immich.rs `Pinned`); only that one is trusted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cert_pin: Option<String>,
 }
 
 /// The Google account set up for uploads and Drive (spec 3.4, 3.5): the user's own OAuth client and its refresh token.
@@ -146,6 +149,7 @@ impl DataDir {
             return Err("The Administrator Password can't be empty.".into());
         }
         std::fs::create_dir_all(&self.root).map_err(|e| format!("Can't make {}: {e}", self.root.display()))?;
+        private_dir(&self.root);
         let sealed = vault::seal(password, &serde_json::to_vec(secrets).map_err(|e| e.to_string())?)?;
         write_atomic(&self.vault(), &sealed)
     }
@@ -200,6 +204,7 @@ impl DataDir {
         };
         let (vault_bytes, state_bytes) = (hex("vault")?, hex("state")?);
         std::fs::create_dir_all(&self.root).map_err(|e| e.to_string())?;
+        private_dir(&self.root);
         if let Some(b) = vault_bytes {
             write_atomic(&self.vault(), &b)?;
         }
@@ -210,12 +215,31 @@ impl DataDir {
     }
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+/// Writes to a temporary file, then renames it over `path`. On Linux and macOS the file is readable by its owner only
+/// (the vault, the state and backups hold tokens and file names), whatever the folder allows.
+/// The app's data folder is its owner's only (Linux's ~/.local/share is often readable by everyone).
+fn private_dir(dir: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    }
+    #[cfg(not(unix))]
+    let _ = dir;
+}
+
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes).map_err(|e| format!("Can't write {}: {e}", path.display()))?;
+    let _ = std::fs::remove_file(&tmp);
+    let mut options = std::fs::File::options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let written = options.open(&tmp).and_then(|mut f| std::io::Write::write_all(&mut f, bytes));
+    written.map_err(|e| format!("Can't write {}: {e}", path.display()))?;
     std::fs::rename(&tmp, path).map_err(|e| format!("Can't write {}: {e}", path.display()))
 }
 
@@ -224,7 +248,7 @@ mod tests {
     use super::*;
 
     fn server(name: &str) -> SavedServer {
-        SavedServer { name: name.into(), url: format!("https://{name}"), email: "a@b.c".into(), token: format!("tok-{name}"), trust_self_signed: false }
+        SavedServer { name: name.into(), url: format!("https://{name}"), email: "a@b.c".into(), token: format!("tok-{name}"), trust_self_signed: false, cert_pin: None }
     }
 
     #[test]
@@ -311,5 +335,20 @@ mod tests {
         assert_eq!(std::fs::read(other.state()).unwrap(), std::fs::read(data.state()).unwrap());
         std::fs::write(d.path().join("x"), b"{}").unwrap();
         assert!(other.restore(&d.path().join("x")).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_vault_and_backups_are_readable_by_their_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let data = DataDir { root: d.path().join("data") };
+        data.save("pw", &Secrets::default()).unwrap();
+        let file = d.path().join("backup.gsbackup");
+        data.back_up(&file).unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&data.vault()), 0o600);
+        assert_eq!(mode(&file), 0o600);
+        assert_eq!(mode(&data.root), 0o700);
     }
 }

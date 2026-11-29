@@ -962,7 +962,7 @@ impl AppState {
         self.connect_rx = Some(rx);
         std::thread::spawn(move || {
             let r = (|| {
-                let s = Server::connect(&saved.url, saved.trust_self_signed)?.with_token(&saved.token);
+                let s = Server::connect_pinned(&saved.url, saved.trust_self_signed, saved.cert_pin.as_deref())?.with_token(&saved.token);
                 s.me().map_err(|_| "The sign-in has ended. Choose Sign In… to sign in again.".to_string())?;
                 let albums = s.albums()?;
                 Ok((s, albums))
@@ -977,7 +977,7 @@ impl AppState {
         if let Some(saved) = secrets.servers.iter().find(|s| s.name == name).cloned() {
             // Ends the token on the server when it answers; forgets it either way.
             std::thread::spawn(move || {
-                if let Ok(mut s) = Server::connect(&saved.url, saved.trust_self_signed).map(|s| s.with_token(&saved.token)) {
+                if let Ok(mut s) = Server::connect_pinned(&saved.url, saved.trust_self_signed, saved.cert_pin.as_deref()).map(|s| s.with_token(&saved.token)) {
                     let _ = s.logout();
                 }
             });
@@ -1017,7 +1017,7 @@ impl AppState {
                 let mut s = Server::connect(&f.url, f.trust)?;
                 let token = s.login(f.email.trim(), &f.password).map_err(|e| if e.starts_with("Wrong") { format!("{e} Nothing was saved.") } else { e })?;
                 let name = if f.name.trim().is_empty() { host(&f.url) } else { f.name.trim().to_string() };
-                Ok(SavedServer { name, url: normalise_url(&f.url), email: f.email.trim().to_string(), token, trust_self_signed: f.trust })
+                Ok(SavedServer { name, url: normalise_url(&f.url), email: f.email.trim().to_string(), token, trust_self_signed: f.trust, cert_pin: s.cert_pin() })
             })();
             let _ = tx.send(SignInReply::LoggedIn(r));
         });

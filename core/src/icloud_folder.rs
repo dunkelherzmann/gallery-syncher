@@ -43,6 +43,7 @@ pub struct ICloudFolderDestination {
 
 /// A name for the file that is free in `dir`: `IMG.jpg`, then `IMG (1).jpg`, …
 fn free_name(dir: &Path, name: &str) -> PathBuf {
+    let name = &asset::leaf_name(name);
     let p = dir.join(name);
     if !p.exists() {
         return p;
@@ -99,7 +100,7 @@ impl Destination for ICloudFolderDestination {
             return Err(format!("The iCloud for Windows folder {} isn't there.", self.root.display()));
         }
         std::fs::create_dir_all(&self.scratch).map_err(|e| format!("Can't make {}: {e}", self.scratch.display()))?;
-        let part = self.scratch.join(format!("{}-{}.part", std::process::id(), a.filename));
+        let part = self.scratch.join(format!("{}-{}.part", std::process::id(), crate::asset::leaf_name(&a.filename)));
         let copied = std::fs::copy(file, &part).map_err(|e| {
             let _ = std::fs::remove_file(&part);
             format!("Can't copy {}: {e}", a.filename)

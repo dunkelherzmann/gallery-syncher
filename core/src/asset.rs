@@ -107,6 +107,15 @@ pub fn extension(name: &str) -> String {
     }
 }
 
+/// A file name from elsewhere (a server, an archive) made safe to join to a folder: only its last part, with no
+/// drive prefix or control characters, so it can't name a file outside that folder ("../x", "/etc/x", "C:x").
+pub fn leaf_name(name: &str) -> String {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let clean: String = last.chars().map(|c| if c == ':' || c.is_control() { '_' } else { c }).collect();
+    let clean = clean.trim();
+    if clean.is_empty() || clean == "." || clean == ".." { "file".into() } else { clean.into() }
+}
+
 /// The name without its last extension.
 pub fn stem(name: &str) -> &str {
     match name.rfind('.') {
@@ -126,5 +135,18 @@ mod tests {
         assert_eq!(extension("noext"), "");
         assert_eq!(stem("IMG_1.HEIC"), "IMG_1");
         assert_eq!(stem("a.b.mov"), "a.b");
+    }
+
+    #[test]
+    fn leaf_name_keeps_a_server_name_inside_the_folder() {
+        assert_eq!(leaf_name("IMG_1.HEIC"), "IMG_1.HEIC");
+        assert_eq!(leaf_name("../../Library/LaunchAgents/x.plist"), "x.plist");
+        assert_eq!(leaf_name("/etc/passwd"), "passwd");
+        assert_eq!(leaf_name(r"..\..\Windows\evil.exe"), "evil.exe");
+        assert_eq!(leaf_name("C:evil.jpg"), "C_evil.jpg");
+        assert_eq!(leaf_name(".."), "file");
+        assert_eq!(leaf_name(""), "file");
+        assert_eq!(leaf_name("a/"), "file");
+        assert_eq!(leaf_name("bad\u{0}name.jpg"), "bad_name.jpg");
     }
 }

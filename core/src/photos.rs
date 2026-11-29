@@ -419,7 +419,7 @@ impl Source for PhotosSource {
     fn fetch(&self, asset: &Asset, scratch: &Path, progress: &Arc<AtomicU64>) -> Result<PathBuf, String> {
         let Origin::Photos(id, kind) = &asset.origin else { return Err("Not a Photos asset.".into()) };
         std::fs::create_dir_all(scratch).map_err(|e| e.to_string())?;
-        let to = scratch.join(&asset.filename);
+        let to = scratch.join(crate::asset::leaf_name(&asset.filename));
         let _ = std::fs::remove_file(&to); // PhotoKit won't write over a file
         let p = progress.clone();
         // PhotoKit reports a fraction; the bar counts bytes, so a guess of 4 MB per file until the size is known.
@@ -481,7 +481,7 @@ impl Destination for PhotosDestination {
         if asset.is_live_video {
             // Kept until its still arrives: Photos takes a Live Photo's two files in one import.
             std::fs::create_dir_all(&self.scratch).map_err(|e| e.to_string())?;
-            let keep = self.scratch.join(format!("{}-{}", std::process::id(), asset.filename));
+            let keep = self.scratch.join(format!("{}-{}", std::process::id(), crate::asset::leaf_name(&asset.filename)));
             std::fs::copy(file, &keep).map_err(|e| e.to_string())?;
             return Ok(Sent::new(format!("{PENDING}{}", keep.display())));
         }

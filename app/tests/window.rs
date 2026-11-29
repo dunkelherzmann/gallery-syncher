@@ -783,7 +783,7 @@ fn the_sign_in_sheet_and_the_unlock_sheet() {
 
         // With saved servers, the app asks for the Administrator Password at the start.
         let mut secrets = Secrets::default();
-        secrets.save_server(SavedServer { name: "Home server".into(), url: "http://127.0.0.1:9".into(), email: "a@b.c".into(), token: "t".into(), trust_self_signed: false });
+        secrets.save_server(SavedServer { name: "Home server".into(), url: "http://127.0.0.1:9".into(), email: "a@b.c".into(), token: "t".into(), trust_self_signed: false, cert_pin: None });
         let data = DataDir { root: d.join("vaulted") };
         data.save("admin pw", &secrets).unwrap();
         let mut h = window(theme, data.root.clone(), |_| {});
@@ -810,7 +810,7 @@ fn the_sign_in_sheet_and_the_unlock_sheet() {
 }
 
 fn saved(name: &str, url: &str, email: &str) -> SavedServer {
-    SavedServer { name: name.into(), url: url.into(), email: email.into(), token: "t".into(), trust_self_signed: false }
+    SavedServer { name: name.into(), url: url.into(), email: email.into(), token: "t".into(), trust_self_signed: false, cert_pin: None }
 }
 
 /// The small sheets as Herbert approved them (design/unlock-*, choose-password-*, servers-*, settings-*, about-*,

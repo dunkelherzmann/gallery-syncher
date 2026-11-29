@@ -541,7 +541,7 @@ impl Source for TakeoutSource {
         match &asset.origin {
             Origin::File(p) => Ok(p.clone()),
             Origin::Archive(archive, entry) => {
-                let to = scratch.join(&asset.filename);
+                let to = scratch.join(crate::asset::leaf_name(&asset.filename));
                 let lower = archive.to_string_lossy().to_lowercase();
                 if lower.ends_with(".zip") {
                     let f = std::fs::File::open(archive).map_err(|e| format!("Can't read {}: {e}", archive.display()))?;

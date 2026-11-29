@@ -32,6 +32,8 @@ pub struct Server {
     pub api: String,
     pub version: Version,
     token: Option<String>,
+    /// Set when the server's self-signed certificate is trusted: the certificate it is pinned to.
+    tls: Option<Arc<Pinned>>,
 }
 
 /// An album on the server.
@@ -77,54 +79,97 @@ impl MediaTypes {
     }
 }
 
-fn agent(trust_self_signed: bool) -> ureq::Agent {
+fn agent(tls: Option<Arc<Pinned>>) -> ureq::Agent {
     let mut b = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(10))
         .timeout_read(Duration::from_secs(120))
         .timeout_write(Duration::from_secs(600))
         .user_agent(&format!("GallerySyncher/{}", env!("CARGO_PKG_VERSION")));
-    if trust_self_signed {
-        b = b.tls_config(Arc::new(insecure_tls()));
+    if let Some(pinned) = tls {
+        let config = rustls::ClientConfig::builder().dangerous().with_custom_certificate_verifier(pinned).with_no_client_auth();
+        b = b.tls_config(Arc::new(config));
     }
     b.build()
 }
 
-fn insecure_tls() -> rustls::ClientConfig {
-    #[derive(Debug)]
-    struct Any;
-    impl rustls::client::danger::ServerCertVerifier for Any {
-        fn verify_server_cert(
-            &self,
-            _: &rustls::pki_types::CertificateDer<'_>,
-            _: &[rustls::pki_types::CertificateDer<'_>],
-            _: &rustls::pki_types::ServerName<'_>,
-            _: &[u8],
-            _: rustls::pki_types::UnixTime,
-        ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
-            Ok(rustls::client::danger::ServerCertVerified::assertion())
-        }
-        fn verify_tls12_signature(
-            &self,
-            _: &[u8],
-            _: &rustls::pki_types::CertificateDer<'_>,
-            _: &rustls::DigitallySignedStruct,
-        ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-            Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
-        }
-        fn verify_tls13_signature(
-            &self,
-            _: &[u8],
-            _: &rustls::pki_types::CertificateDer<'_>,
-            _: &rustls::DigitallySignedStruct,
-        ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-            Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
-        }
-        fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-            rustls::crypto::ring::default_provider().signature_verification_algorithms.supported_schemes()
+/// Trust for a server whose self-signed certificate the user chose to trust (spec 1): only the certificate seen when
+/// signing in, kept as its SHA-256 with the saved server, never any certificate. The handshake's signatures are
+/// checked as usual. Without a pin yet (signing in), the first certificate seen becomes the pin.
+#[derive(Debug)]
+pub(crate) struct Pinned(std::sync::Mutex<Pin>);
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Pin {
+    Open,
+    Is([u8; 32]),
+    /// A saved pin that isn't 64 hex digits: nothing is trusted.
+    Broken,
+}
+
+impl Pinned {
+    pub(crate) fn new(pin: Option<&str>) -> Pinned {
+        let pin = match pin {
+            None => Pin::Open,
+            Some(hex) => {
+                let bytes: Option<Vec<u8>> = (0..hex.len()).step_by(2).map(|i| hex.get(i..i + 2).and_then(|h| u8::from_str_radix(h, 16).ok())).collect();
+                match bytes.and_then(|b| <[u8; 32]>::try_from(b).ok()) {
+                    Some(b) => Pin::Is(b),
+                    None => Pin::Broken,
+                }
+            }
+        };
+        Pinned(std::sync::Mutex::new(pin))
+    }
+
+    /// The trusted certificate's SHA-256 in hex, once one was seen.
+    pub(crate) fn pin(&self) -> Option<String> {
+        match *self.0.lock().unwrap() {
+            Pin::Is(b) => Some(b.iter().map(|x| format!("{x:02x}")).collect()),
+            _ => None,
         }
     }
-    rustls::ClientConfig::builder().dangerous().with_custom_certificate_verifier(Arc::new(Any)).with_no_client_auth()
 }
+
+impl rustls::client::danger::ServerCertVerifier for Pinned {
+    fn verify_server_cert(
+        &self,
+        end_entity: &rustls::pki_types::CertificateDer<'_>,
+        _: &[rustls::pki_types::CertificateDer<'_>],
+        _: &rustls::pki_types::ServerName<'_>,
+        _: &[u8],
+        _: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        let seen: [u8; 32] = ring::digest::digest(&ring::digest::SHA256, end_entity.as_ref()).as_ref().try_into().unwrap();
+        let mut pin = self.0.lock().unwrap();
+        match *pin {
+            Pin::Open => *pin = Pin::Is(seen),
+            Pin::Is(want) if want == seen => {}
+            _ => return Err(rustls::Error::General(CERT_CHANGED.into())),
+        }
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
+    }
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(message, cert, dss, &rustls::crypto::ring::default_provider().signature_verification_algorithms)
+    }
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(message, cert, dss, &rustls::crypto::ring::default_provider().signature_verification_algorithms)
+    }
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        rustls::crypto::ring::default_provider().signature_verification_algorithms.supported_schemes()
+    }
+}
+
+const CERT_CHANGED: &str = "certificate pin mismatch";
 
 /// The server's own message from an error body, with the first field it rejected when it names one
 /// ("Validation failed (duration: Invalid input: expected number, received NaN)").
@@ -150,7 +195,9 @@ fn explain(e: ureq::Error) -> String {
         }
         ureq::Error::Transport(t) => {
             let text = t.to_string();
-            if text.contains("certificate") || text.contains("Certificate") {
+            if text.contains(CERT_CHANGED) {
+                "The server's certificate isn't the one you trusted when you signed in. If the server got a new certificate, sign in again to trust it.".into()
+            } else if text.contains("certificate") || text.contains("Certificate") {
                 "The server's certificate isn't trusted.".into()
             } else {
                 format!("No Immich server answered at this address ({text}).")
@@ -170,10 +217,22 @@ pub fn normalise_url(url: &str) -> String {
 }
 
 impl Server {
+    /// The SHA-256 of the trusted self-signed certificate, to save with the server (None when not trusting one).
+    pub fn cert_pin(&self) -> Option<String> {
+        self.tls.as_ref().and_then(|t| t.pin())
+    }
+
     /// Finds the API (`/.well-known/immich`, else `<url>/api`), checks it answers `pong`, and reads its version.
+    /// With `trust_self_signed`, the first certificate seen is trusted (signing in); `cert_pin` then reads it.
     pub fn connect(url: &str, trust_self_signed: bool) -> Result<Server, String> {
+        Server::connect_pinned(url, trust_self_signed, None)
+    }
+
+    /// As `connect`, for a saved server: a trusted self-signed certificate must be the one pinned when it was saved.
+    pub fn connect_pinned(url: &str, trust_self_signed: bool, pin: Option<&str>) -> Result<Server, String> {
         let base = normalise_url(url);
-        let agent = agent(trust_self_signed);
+        let tls = trust_self_signed.then(|| Arc::new(Pinned::new(pin)));
+        let agent = agent(tls.clone());
         let mut api = format!("{base}/api");
         if let Ok(resp) = agent.get(&format!("{base}/.well-known/immich")).call() {
             if let Ok(v) = resp.into_json::<Value>() {
@@ -195,7 +254,7 @@ impl Server {
         let v: Value = agent.get(&format!("{api}/server/version")).call().map_err(explain)?.into_json().map_err(|e| e.to_string())?;
         let num = |k: &str| v.get(k).and_then(Value::as_u64).unwrap_or(0) as u32;
         let version = Version { major: num("major"), minor: num("minor"), patch: num("patch") };
-        Ok(Server { agent, api, version, token: None })
+        Ok(Server { agent, api, version, token: None, tls })
     }
 
     /// Uses a token saved earlier.
@@ -478,7 +537,8 @@ impl RemoteAsset {
             .map(str::to_string);
         Some(RemoteAsset {
             id: s("id")?.to_string(),
-            filename: s("originalFileName")?.to_string(),
+            // The server's name for the file, cut to its last part: it is joined to local folders later.
+            filename: crate::asset::leaf_name(s("originalFileName")?),
             kind: if s("type") == Some("VIDEO") { Kind::Video } else { Kind::Photo },
             size: exif.and_then(|e| e.get("fileSizeInByte")).and_then(Value::as_u64).unwrap_or(0),
             // `localDateTime` is local time labelled UTC; `fileCreatedAt` is the real instant.
@@ -560,6 +620,27 @@ fn rand_u64() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_trusted_self_signed_certificate_is_pinned_to_the_one_seen_first() {
+        use rustls::client::danger::ServerCertVerifier;
+        use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+        let name = ServerName::try_from("photos.example.net").unwrap();
+        let (a, b) = (CertificateDer::from(vec![1u8, 2, 3]), CertificateDer::from(vec![4u8, 5, 6]));
+        let check = |v: &Pinned, c: &CertificateDer| v.verify_server_cert(c, &[], &name, &[], UnixTime::now()).is_ok();
+        // Signing in: the first certificate seen is the one trusted from then on.
+        let first = Pinned::new(None);
+        assert!(check(&first, &a));
+        assert!(check(&first, &a));
+        assert!(!check(&first, &b), "another certificate on the same connection setup is refused");
+        let pin = first.pin().unwrap();
+        assert_eq!(pin.len(), 64);
+        // A saved server: only its pinned certificate.
+        let saved = Pinned::new(Some(&pin));
+        assert!(check(&saved, &a));
+        assert!(!check(&saved, &b), "a different certificate is refused");
+        assert!(!check(&Pinned::new(Some("zz")), &a), "a broken pin trusts nothing");
+    }
 
     #[test]
     fn urls_get_a_scheme_and_lose_trailing_slashes() {

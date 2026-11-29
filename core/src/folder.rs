@@ -216,6 +216,7 @@ pub struct FolderDestination {
 
 /// A name for the file that is free in `dir`: `IMG.jpg`, then `IMG (1).jpg`, …
 fn free_name(dir: &Path, name: &str) -> PathBuf {
+    let name = &asset::leaf_name(name);
     let p = dir.join(name);
     if !p.exists() {
         return p;
@@ -255,7 +256,7 @@ impl Destination for FolderDestination {
 
     fn check(&self, items: &mut [Item]) -> Result<(), String> {
         for it in items.iter_mut() {
-            let target = self.dir_for(&it.asset).join(&it.asset.filename);
+            let target = self.dir_for(&it.asset).join(asset::leaf_name(&it.asset.filename));
             let Ok(meta) = std::fs::metadata(&target) else { continue };
             if meta.len() != it.asset.size && it.asset.size != 0 {
                 continue;
@@ -302,6 +303,17 @@ impl Destination for FolderDestination {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_from_a_server_never_leaves_the_destination_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let out = d.path().join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        for evil in ["../escaped.jpg", "/tmp/escaped-abs.jpg", r"..\escaped2.jpg"] {
+            let target = free_name(&out, evil);
+            assert_eq!(target.parent().unwrap(), out, "{evil} gave {}", target.display());
+        }
+    }
 
     #[test]
     fn scans_media_with_sidecars_pairs_live_photos_and_skips_hidden() {
