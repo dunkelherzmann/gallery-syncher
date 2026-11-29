@@ -1246,7 +1246,7 @@ impl AppState {
                 ui.label(RichText::new("Or one album for everything:").color(theme::of(ui).secondary));
                 ui.add(egui::TextEdit::singleline(&mut album).hint_text("Album name").desired_width(200.0));
             });
-            r.response.on_hover_text("Which Google Photos albums the files go into. Google lets the app add only to albums it made.");
+            r.response.on_hover_text("Which Google Photos albums the files go into (albums this app makes).");
         });
         if album != before {
             self.settings.google_album = Some(album.trim().to_string()).filter(|a| !a.is_empty());
