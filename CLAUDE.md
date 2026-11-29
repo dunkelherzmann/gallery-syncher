@@ -79,4 +79,6 @@ findings fnd_1–17).
   `color-scheme` and sets egui's fallback theme plus the title bar's (`ViewportCommand::SetTheme`). Keep on Top needs
   the app's GNOME Shell helper; inside the Flatpak every D-Bus name it calls needs a `--talk-name` in the manifest,
   or the call fails as if GNOME weren't there.
+- A new field in the vault's `Secrets` is lost if an older build of the app is open: it reads the vault without the
+  field and drops it on its next save. Have Herbert quit the app before a newer CLI writes the vault, then install.
 - Inter off the Mac must be the variable font: a static Regular file silently draws every "semibold" as regular.
