@@ -33,6 +33,11 @@ pub fn read_client(text: &str) -> Result<GoogleClient, String> {
     Ok(GoogleClient { client_id: field("client_id")?, client_secret: field("client_secret")?, project_id: c.get("project_id").and_then(Value::as_str).unwrap_or_default().into() })
 }
 
+/// Whether `url` is at `base` itself (same scheme, host and port), so a sign-in token can go with it.
+fn under(url: &str, base: &str) -> bool {
+    url.strip_prefix(base).is_some_and(|rest| rest.is_empty() || rest.starts_with('/') || rest.starts_with('?'))
+}
+
 /// The addresses Google's services answer at; the tests point them at a stand-in.
 #[derive(Clone, Debug)]
 pub struct Endpoints {
@@ -538,6 +543,10 @@ impl Google {
             .send_json(meta.clone())
             .map_err(explain)?;
         let session = start.header("Location").ok_or("Google Drive didn't start the upload.")?.to_string();
+        if !under(&session, &self.endpoints.drive) {
+            // The sign-in token goes only to Google Drive's own address, whatever the answer names.
+            return Err("Google Drive answered with an upload address that isn't its own.".into());
+        }
         let v: Value = self.auth(agent().put(&session))?.set("Content-Length", &len.to_string()).send(body).map_err(explain)?.into_json().map_err(|e| e.to_string())?;
         v.get("id").and_then(Value::as_str).map(String::from).ok_or_else(|| "Google Drive kept no file.".into())
     }
@@ -686,6 +695,15 @@ pub fn fetch_drive_takeouts(google: &Google, into: &Path, progress: &Arc<AtomicU
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_token_goes_only_to_drives_own_upload_address() {
+        let drive = "https://www.googleapis.com";
+        assert!(under("https://www.googleapis.com/upload/drive/v3/files?upload_id=x", drive));
+        for other in ["https://www.googleapis.com.evil.example/upload", "https://evil.example/upload", "http://www.googleapis.com/upload"] {
+            assert!(!under(other, drive), "{other}");
+        }
+    }
 
     #[test]
     fn a_desktop_client_file_is_read_and_other_kinds_are_explained() {

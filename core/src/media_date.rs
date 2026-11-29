@@ -156,7 +156,7 @@ fn boxes<R: Read + Seek>(r: &mut R, start: u64, end: u64) -> Vec<([u8; 4], u64, 
             },
             s => (s, 8),
         };
-        if size < head || at + size > end {
+        if size < head || at.checked_add(size).is_none_or(|e| e > end) {
             // A box running past the end: keep what fits, for files cut short.
             out.push((kind, at + head, end));
             break;
@@ -217,7 +217,10 @@ fn heif_exif(f: &mut File, start: u64, end: u64) -> Option<NaiveDateTime> {
     }
     let id = id?;
     let (ls, le) = find(f, start, end, b"iloc")?;
-    let b = read_at(f, ls, (le - ls).min(64 * 1024) as usize)?;
+    let b = read_at(f, ls, le.saturating_sub(ls).min(64 * 1024) as usize)?;
+    if b.len() < 6 {
+        return None;
+    }
     let version = b[0];
     let (off_size, len_size) = ((b[4] >> 4) as usize, (b[4] & 15) as usize);
     let (base_size, index_size) = ((b[5] >> 4) as usize, if version > 0 { (b[5] & 15) as usize } else { 0 });
@@ -245,9 +248,9 @@ fn heif_exif(f: &mut File, start: u64, end: u64) -> Option<NaiveDateTime> {
             if method != 0 {
                 return None;
             }
-            let at = base + first_extent?;
+            let at = base.checked_add(first_extent?)?;
             let skip = u32::from_be_bytes(read_at(f, at, 4)?.try_into().ok()?) as u64;
-            return tiff(f, at + 4 + skip);
+            return tiff(f, at.checked_add(4 + skip)?);
         }
     }
     None
@@ -404,6 +407,35 @@ mod tests {
         let file = [bx(b"ftyp", b"isom\0\0\0\0isom"), bx(b"moov", &bx(b"mvhd", &zero))].concat();
         let (_d2, p) = write(&file);
         assert_eq!(read(&p), None, "a zero creation time means none");
+    }
+
+    #[test]
+    fn hostile_heif_boxes_give_no_date_and_never_panic() {
+        let infe = bx(b"infe", &[&[2, 0, 0, 0][..], &7u16.to_be_bytes(), &[0, 0], b"Exif", b"\0"].concat());
+        let iinf = bx(b"iinf", &[&[0, 0, 0, 0, 0, 1][..], &infe].concat());
+        let ftyp = bx(b"ftyp", b"heic\0\0\0\0mif1heic");
+        // An empty iloc box.
+        let file = [ftyp.clone(), bx(b"meta", &[&[0, 0, 0, 0][..], &iinf, &bx(b"iloc", &[])].concat())].concat();
+        let (_d, p) = write(&file);
+        assert_eq!(read(&p), None);
+        // A box claiming a 64-bit size near u64::MAX.
+        let mut huge = vec![0, 0, 0, 1];
+        huge.extend(b"meta");
+        huge.extend((u64::MAX - 4).to_be_bytes());
+        let (_d2, p) = write(&[ftyp.clone(), huge].concat());
+        assert_eq!(read(&p), None);
+        // An Exif item whose base and offset add past u64::MAX.
+        let mut b = vec![1, 0, 0, 0, 0x88, 0x80];
+        b.extend(1u16.to_be_bytes());
+        b.extend(7u16.to_be_bytes());
+        b.extend([0, 0, 0, 0]);
+        b.extend(u64::MAX.to_be_bytes());
+        b.extend(1u16.to_be_bytes());
+        b.extend(u64::MAX.to_be_bytes());
+        b.extend(0u64.to_be_bytes());
+        let file = [ftyp, bx(b"meta", &[&[0, 0, 0, 0][..], &iinf, &bx(b"iloc", &b)].concat())].concat();
+        let (_d3, p) = write(&file);
+        assert_eq!(read(&p), None);
     }
 
     #[test]

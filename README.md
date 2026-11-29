@@ -1,11 +1,12 @@
 # Gallery Syncher
 
 Moves photos and videos, with their dates, places, descriptions, favourites and albums, between a folder on your
-computer, an [Immich](https://immich.app) server, iCloud Photos and Google Photos. It runs on macOS, Linux and
+computer, an [Immich](https://immich.app) server, iCloud Photos, Google Photos and Google Drive. It runs on macOS, Linux and
 Windows.
 
 - **Any source to any destination** where a free route exists: a folder, Immich, iCloud Photos, Google Photos (through
-  a Google Takeout export) or Apple's export of iCloud Photos, sent to a folder, Immich, iCloud Photos or Google Photos.
+  a Google Takeout export) or Apple's export of iCloud Photos, sent to a folder, Immich, iCloud Photos, Google Photos or Google Drive (a top-level Syncher folder, one
+  sub-folder per album).
 - **Uploads to Immich the way its phone apps do**: it signs in with the server's address, email and password, asks the
   server which files it already has, and sends only the rest. Live Photos stay paired.
 - **Nothing is changed or deleted** where the files come from. Only the app's own temporary copies are removed.
@@ -14,7 +15,7 @@ Windows.
 - **Automatic albums** for trips and events, named by a local AI model if you have one, or by Claude through the
   app's MCP server.
 - A simple window that follows your system's light or dark mode: From and To at the top, a list of the files with
-  their state, and a picture of each file when the pointer rests on its row. Files and folders can be dropped on it.
+  their date and state, sorted as you like, and a picture of each file when the pointer rests on its row. Files and folders can be dropped on it.
 - **A command line and an MCP server**, `gallery-syncher`, for scripts and AI assistants.
 
 How it works is described in [SPECIFICATION.md](SPECIFICATION.md).
@@ -30,8 +31,9 @@ done and what isn't is tracked in [enhancements.md](enhancements.md) and [bugs.m
 | Immich | both ways | both ways | both ways |
 | iCloud Photos | both ways, through the Photos library | from Apple's export only | from Apple's export, or both ways through the iCloud for Windows folder |
 | Google Photos | from a Takeout export; to Google Photos with your own Google client | same | same |
+| Google Drive | to Drive, with your own Google client | same | same |
 
-Sending to Google Photos needs a free Google Cloud project of your own, because Google lets an app sign in only with
+Sending to Google Photos or Google Drive needs a free Google Cloud project of your own, because Google lets an app sign in only with
 a client its user has set up. [docs/google-cloud-setup.md](docs/google-cloud-setup.md) has every step.
 
 ## Installing
