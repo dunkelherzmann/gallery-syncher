@@ -299,12 +299,15 @@ picture possible: a photo inside a `.tgz` Takeout archive). Rows R1 to R6 in `re
 
 - **Where:** inside the row's existing hover box (row 7's hover text), never a second box. The picture sits left of
   the text, both top-aligned; the text is unchanged (bold full path, size, albums, the failure reason when failed).
+  The box opens where the row's hover box always has (its left edge at the list's left, below the row); the text
+  keeps the width it had without the picture, so a path and its date stay on one line.
   Left, not above: the text is two to four short lines, so a picture above would make the box twice as tall and
   cover more rows; left keeps it one picture high.
 - **Size:** a fixed 160 × 160 slot (a quiet tile in the panel colour, thin border, small round corners). The picture
   fits inside with its aspect kept: 160 wide for landscape, 160 tall for portrait, centred. The slot never changes
   size, so the box never jumps between loading, picture and no picture.
-- **Video:** its first frame (or a frame from about a second in, if the first is black), with a small dark pill at
+- **Video:** from the system's own decoder (AVFoundation on the Mac, the shell's thumbnail on Windows, on Linux
+  GNOME's cached picture or else GStreamer, part of GNOME and of the Flatpak runtime): its first frame (or a frame from about a second in, if the first is black), with a small dark pill at
   the picture's bottom right holding a white play mark and the length (`1:42`, `12:05`, `1:02:10`). Length unknown:
   the play mark alone. Nothing plays.
 - **Live Photo pairs:** the photo row shows the still; the `.MOV` row shows its frame with the play mark.

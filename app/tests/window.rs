@@ -1313,11 +1313,15 @@ fn resting_on_a_row_shows_a_preview_of_the_photo_or_video() {
         hover_row(&mut h, "IMG_5001.JPG, 1.2 KB");
         shows(&h, "Preview of IMG_5001.JPG");
         picture(&mut h, &format!("preview-photo-{mode}"));
-        // A video: a frame where the system gives one (the Mac always), else the film mark.
-        hover_row(&mut h, "VID_5002.mp4, ");
-        if cfg!(target_os = "macos") {
-            shows(&h, "Preview of VID_5002.mp4");
+        // A video: its frame from the system's own decoder, with a play mark and its length (known here as a
+        // server would tell it).
+        {
+            let job = st(&h).work.as_ref().unwrap().job.clone();
+            let mut items = job.items.lock().unwrap();
+            items.iter_mut().find(|i| i.asset.filename == "VID_5002.mp4").unwrap().asset.duration_ms = Some(102_000);
         }
+        hover_row(&mut h, "VID_5002.mp4, ");
+        shows(&h, "Preview of VID_5002.mp4");
         picture(&mut h, &format!("preview-video-{mode}"));
         // A damaged file: the photo mark, and nothing else changes.
         hover_row(&mut h, "IMG_5003.JPG, ");

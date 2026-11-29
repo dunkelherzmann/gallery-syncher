@@ -1749,7 +1749,9 @@ impl AppState {
                 if self.dialog == Dialog::None {
                     let (thumbs, server) = (&mut self.thumbs, self.server.as_ref());
                     response.on_hover_ui(|ui| {
-                        // A small picture of the file at the left, the text beside it, both at the top.
+                        // A small picture of the file at the left, the text beside it, both at the top; the text
+                        // keeps the width it had without the picture.
+                        ui.set_max_width(ui.spacing().tooltip_width + 164.0);
                         ui.horizontal_top(|ui| {
                             let preview = thumbs.get(ui.ctx(), &item.asset, server);
                             preview_tile(ui, &item.asset, &preview);

@@ -561,6 +561,15 @@ mod tests {
         assert_eq!(picture(&asset(Origin::Archive(dir.path().join("takeout-1.tgz"), entry), "IMG_1.jpg", Kind::Photo), None), None);
     }
 
+    /// A phone video: a sound track beside the picture, and turned a quarter (640×360 stored, shown upright). On
+    /// Linux the frame comes from GStreamer, part of GNOME and of the Flatpak runtime.
+    #[test]
+    fn a_phone_video_with_sound_gives_an_upright_frame() {
+        let p = picture(&asset(Origin::File(fixture("portrait-sound.mp4")), "portrait-sound.mp4", Kind::Video), None).expect("a frame");
+        assert!(p.height > p.width, "upright: {}×{}", p.width, p.height);
+        assert!(p.height <= SIDE);
+    }
+
     #[test]
     fn a_damaged_file_gives_none() {
         let dir = tempfile::tempdir().unwrap();
