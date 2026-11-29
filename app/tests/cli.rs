@@ -204,8 +204,10 @@ fn google_photos_needs_a_client_and_a_sign_in_then_takes_a_folder_once() {
     assert_eq!(json(&o)["summary"]["already_there"], 2);
     assert_eq!(seen.lock().unwrap().iter().filter(|r| r.starts_with("POST /v1/uploads")).count(), 2, "nothing sent twice");
 
-    let o = gs(d.path(), &["google-logout"], &env);
+    let o = gs(d.path(), &["google-logout", "--json"], &env);
     assert!(o.status.success());
+    assert_eq!(json(&o)["revoked"], true);
+    assert!(seen.lock().unwrap().iter().any(|r| r.starts_with("POST /revoke") && r.ends_with("token=rt-1")), "the app's access is cancelled at Google");
     assert!(gs_core::store::DataDir { root: d.path().into() }.open("admin-test").unwrap().google.is_none());
 }
 

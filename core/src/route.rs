@@ -213,7 +213,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let e = destination(&Place::GooglePhotos(None), None, None, d.path()).err().unwrap();
         assert!(e.contains("google-login"), "{e}");
-        let account = crate::store::GoogleAccount { client_id: "c".into(), client_secret: "s".into(), refresh_token: "r".into(), email: String::new() };
+        let account = crate::store::GoogleAccount { client_id: "c".into(), client_secret: "s".into(), refresh_token: "r".into(), ..Default::default() };
         let dest = destination(&Place::GooglePhotos(None), None, Some(&account), d.path()).ok().unwrap();
         assert_eq!(dest.describe(), "Google Photos");
     }

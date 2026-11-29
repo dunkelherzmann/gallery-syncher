@@ -27,6 +27,10 @@ pub struct GoogleAccount {
     pub refresh_token: String,
     #[serde(default)]
     pub email: String,
+    /// When Google ends this sign-in (Unix seconds), if it said so: a client in Testing gets 7 days
+    /// (`refresh_token_expires_in` in the token answer). None: it lasts.
+    #[serde(default)]
+    pub ends_at: Option<i64>,
 }
 
 /// The user's own Google Cloud OAuth client (a "Desktop app" client), imported from the JSON file Google gives
@@ -64,6 +68,15 @@ impl Secrets {
             Some(o) => *o = s,
             None => self.servers.push(s),
         }
+    }
+
+    /// Imports a Google client. A different client forgets the sign-in: its token only works with the client that
+    /// made it.
+    pub fn set_google_client(&mut self, client: GoogleClient) {
+        if self.google.as_ref().is_some_and(|g| g.client_id != client.client_id) {
+            self.google = None;
+        }
+        self.google_client = Some(client);
     }
 
     /// Forgets a server (after signing out). The next one becomes current.
@@ -137,7 +150,6 @@ impl DataDir {
         write_atomic(&self.vault(), &sealed)
     }
 
-    /// Back Up App Data: the vault (still sealed) and the state file in one file.
     /// Saves the window's servers while keeping the Google client and sign-in as they are on disk: the window
     /// holds the vault it unlocked earlier, and the command line may have signed in to Google since.
     pub fn save_keeping_google(&self, password: &str, secrets: &mut Secrets) -> Result<(), String> {
@@ -148,6 +160,20 @@ impl DataDir {
         self.save(password, secrets)
     }
 
+    /// Changes the Google client or sign-in: reads the vault from disk first (the command line may have changed it),
+    /// applies `change` to its Google fields only, keeps the servers as they are on disk, and saves. Returns what is
+    /// now in the vault.
+    pub fn save_google(&self, password: &str, change: impl FnOnce(&mut Secrets)) -> Result<Secrets, String> {
+        let mut disk = self.open(password)?;
+        let mut edited = disk.clone();
+        change(&mut edited);
+        disk.google = edited.google;
+        disk.google_client = edited.google_client;
+        self.save(password, &disk)?;
+        Ok(disk)
+    }
+
+    /// Back Up App Data: the vault (still sealed) and the state file in one file.
     pub fn back_up(&self, to: &Path) -> Result<(), String> {
         let read = |p: PathBuf| std::fs::read(&p).ok().map(|b| b.iter().map(|x| format!("{x:02x}")).collect::<String>());
         let v = serde_json::json!({ "app": "Gallery Syncher", "backup": 1, "vault": read(self.vault()), "state": read(self.state()) });
@@ -239,6 +265,33 @@ mod tests {
         let after = data.open("pw-123456").unwrap();
         assert_eq!(after.google.unwrap().refresh_token, "rt");
         assert_eq!(after.servers.len(), 1);
+    }
+
+    #[test]
+    fn a_google_save_reads_the_vault_first_and_keeps_its_servers() {
+        let d = tempfile::tempdir().unwrap();
+        let data = DataDir { root: d.path().into() };
+        // The window unlocked an empty vault; the command line then saved a server.
+        let window = Secrets::default();
+        data.save("pw-123456", &window).unwrap();
+        let mut cli = data.open("pw-123456").unwrap();
+        cli.save_server(server("a"));
+        data.save("pw-123456", &cli).unwrap();
+        let client = GoogleClient { client_id: "one".into(), client_secret: "s".into(), project_id: "p".into() };
+        let after = data.save_google("pw-123456", |s| s.set_google_client(client.clone())).unwrap();
+        assert_eq!(after.servers.len(), 1, "the server saved since is kept");
+        assert_eq!(data.open("pw-123456").unwrap(), after);
+        // Signed in with that client; a different client forgets the sign-in, the same one keeps it.
+        data.save_google("pw-123456", |s| s.google = Some(GoogleAccount { client_id: "one".into(), refresh_token: "rt".into(), ..Default::default() })).unwrap();
+        let same = data.save_google("pw-123456", |s| s.set_google_client(client.clone())).unwrap();
+        assert!(same.google.is_some());
+        let other = data.save_google("pw-123456", |s| s.set_google_client(GoogleClient { client_id: "two".into(), ..client.clone() })).unwrap();
+        assert!(other.google.is_none());
+        assert_eq!(other.servers.len(), 1);
+        // Only the Google fields change, whatever the closure does to the rest.
+        let kept = data.save_google("pw-123456", |s| s.servers.clear()).unwrap();
+        assert_eq!(kept.servers.len(), 1);
+        assert!(data.save_google("wrong-pw", |_| {}).is_err());
     }
 
     #[test]

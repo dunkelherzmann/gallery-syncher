@@ -52,7 +52,7 @@ Commands:
                                docs/google-cloud-setup.md) into the saved sign-ins, or show the one imported.
                                Its secret is never printed.
   google-login                 Sign in to Google in the browser (needs google-client first), for Google Photos.
-  google-logout                Sign out of Google (the imported client stays).
+  google-logout                Sign out of Google and cancel the app's access there (the imported client stays).
   immich-to-google             Send the current server's photos and videos to Google Photos, into albums named as
                                on Immich (--album as for download). photos-to-google does the same from the
                                Photos library. Any source goes with transfer --to google.
@@ -321,10 +321,7 @@ fn google_client(data: &DataDir, a: &Args) -> Out {
             let client = gs_core::google::read_client(&text).map_err(|e| Fail(format!("{e} Nothing was saved."), 1))?;
             let (pw, mut secrets) = unlock(data)?;
             // A different client can't refresh the old account's token: sign in again with the new one.
-            if secrets.google.as_ref().is_some_and(|g| g.client_id != client.client_id) {
-                secrets.google = None;
-            }
-            secrets.google_client = Some(client.clone());
+            secrets.set_google_client(client.clone());
             data.save(&pw, &secrets)?;
             let text = format!("Imported the Google client for project {} ({}). You can delete {file} now: the saved sign-ins keep it.", client.project_id, client.client_id);
             Ok((json!({ "client": shown(&client) }), text, 0))
@@ -345,9 +342,7 @@ fn google_login(data: &DataDir, _a: &Args) -> Out {
     let endpoints = gs_core::google::Endpoints::from_env();
     let sign_in = gs_core::google::SignIn::start(&client.client_id, &endpoints)?;
     eprintln!("Sign in to Google in your browser. If it didn't open, go to:\n{}", sign_in.url);
-    if std::env::var_os("GALLERY_SYNCHER_NO_BROWSER").is_none() {
-        open_in_browser(&sign_in.url);
-    }
+    crate::open_in_browser(&sign_in.url);
     let account = sign_in.finish(&client.client_id, &client.client_secret, &endpoints, Duration::from_secs(600))?;
     secrets.google = Some(account);
     data.save(&pw, &secrets)?;
@@ -359,18 +354,12 @@ fn google_logout(data: &DataDir, _a: &Args) -> Out {
         return Ok((json!({ "signed_in": false }), "Not signed in to Google.".into(), 0));
     }
     let (pw, mut secrets) = unlock(data)?;
-    let was = secrets.google.take().is_some();
+    let Some(account) = secrets.google.take() else { return Ok((json!({ "signed_in": false }), "Not signed in to Google.".into(), 0)) };
+    // Cancel the app's access at Google when it answers; forget the sign-in either way.
+    let revoked = gs_core::google::revoke(&account.refresh_token, &gs_core::google::Endpoints::from_env()).is_ok();
     data.save(&pw, &secrets)?;
-    Ok((json!({ "signed_in": false }), if was { "Signed out of Google. The imported client stays." } else { "Not signed in to Google." }.into(), 0))
-}
-
-fn open_in_browser(url: &str) {
-    #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").arg(url).spawn();
-    #[cfg(windows)]
-    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
-    #[cfg(all(not(target_os = "macos"), not(windows)))]
-    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    let text = if revoked { "Signed out of Google and cancelled the app's access there. The imported client stays." } else { "Signed out of Google. Google didn't answer, so the app's access there ends when the sign-in does. The imported client stays." };
+    Ok((json!({ "signed_in": false, "revoked": revoked }), text.into(), 0))
 }
 
 fn login(data: &DataDir, a: &Args) -> Out {

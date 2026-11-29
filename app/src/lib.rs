@@ -14,6 +14,20 @@ pub const TAGLINE: &str = "Moves photos and videos, with their metadata, between
 pub const AUTHOR: &str = "dunkelherzmann";
 pub const ICON_PNG: &[u8] = include_bytes!("../assets/icon-256.png");
 
+/// Opens an address (or a file) in the system's browser. `GALLERY_SYNCHER_NO_BROWSER` opens nothing (tests, and
+/// machines with no browser, where the address is shown instead).
+pub fn open_in_browser(url: &str) {
+    if std::env::var_os("GALLERY_SYNCHER_NO_BROWSER").is_some() {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(windows)]
+    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+    #[cfg(all(not(target_os = "macos"), not(windows)))]
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+}
+
 /// Keep on Top also floats the window over other apps' full-screen windows and on every desktop.
 #[cfg(target_os = "macos")]
 pub fn float_over_full_screen(on: bool) {

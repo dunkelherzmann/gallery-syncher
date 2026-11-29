@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -20,16 +20,13 @@ pub const SCOPES: &str = "https://www.googleapis.com/auth/photoslibrary.appendon
 /// Reads the client file Google Cloud gives for an OAuth client (`client_secret_….json`). Only a "Desktop app"
 /// client (`installed`) can sign in through the loopback address; other kinds are explained, not guessed at.
 pub fn read_client(text: &str) -> Result<GoogleClient, String> {
-    let v: Value = serde_json::from_str(text).map_err(|_| "This isn't a Google OAuth client file (it isn't JSON).".to_string())?;
+    const NOT_A_CLIENT: &str = "This isn't a Google client file.";
+    let v: Value = serde_json::from_str(text).map_err(|_| NOT_A_CLIENT.to_string())?;
     if v.get("type").and_then(Value::as_str) == Some("service_account") {
-        return Err("This is a service account key, not an OAuth client. Create an OAuth client of type \"Desktop app\" and download its JSON.".into());
+        return Err("This is a service account key, not a client. Import a Desktop app client (step 6 of the guide).".into());
     }
     let Some(c) = v.get("installed") else {
-        return Err(if v.get("web").is_some() {
-            "This is a \"Web application\" client. Gallery Syncher needs one of type \"Desktop app\": create that kind and download its JSON.".into()
-        } else {
-            "This isn't a Google OAuth client file (it has no \"installed\" client).".into()
-        });
+        return Err(if v.get("web").is_some() { "This is a \"Web application\" client. Import a Desktop app client (step 6 of the guide).".into() } else { NOT_A_CLIENT.into() });
     };
     let field = |k: &str| c.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from).ok_or(format!("The client file has no {k}."));
     Ok(GoogleClient { client_id: field("client_id")?, client_secret: field("client_secret")?, project_id: c.get("project_id").and_then(Value::as_str).unwrap_or_default().into() })
@@ -40,6 +37,8 @@ pub fn read_client(text: &str) -> Result<GoogleClient, String> {
 pub struct Endpoints {
     pub auth: String,
     pub token: String,
+    /// Where a token is revoked (signing out).
+    pub revoke: String,
     pub photos: String,
     pub drive: String,
 }
@@ -48,7 +47,7 @@ impl Endpoints {
     /// Google's own addresses, or every service at `GALLERY_SYNCHER_GOOGLE_URL` (a local stand-in, for tests).
     pub fn from_env() -> Endpoints {
         match std::env::var("GALLERY_SYNCHER_GOOGLE_URL") {
-            Ok(url) if !url.is_empty() => Endpoints { auth: format!("{url}/auth"), token: format!("{url}/token"), photos: url.clone(), drive: url },
+            Ok(url) if !url.is_empty() => Endpoints { auth: format!("{url}/auth"), token: format!("{url}/token"), revoke: format!("{url}/revoke"), photos: url.clone(), drive: url },
             _ => Endpoints::default(),
         }
     }
@@ -59,6 +58,7 @@ impl Default for Endpoints {
         Endpoints {
             auth: "https://accounts.google.com/o/oauth2/v2/auth".into(),
             token: "https://oauth2.googleapis.com/token".into(),
+            revoke: "https://oauth2.googleapis.com/revoke".into(),
             photos: "https://photoslibrary.googleapis.com".into(),
             drive: "https://www.googleapis.com".into(),
         }
@@ -183,9 +183,17 @@ impl SignIn {
 
     /// Waits (up to `wait`) for the browser to come back with the code, then trades it for tokens.
     pub fn finish(self, client_id: &str, client_secret: &str, endpoints: &Endpoints, wait: Duration) -> Result<GoogleAccount, String> {
+        self.finish_until(client_id, client_secret, endpoints, wait, &AtomicBool::new(false))
+    }
+
+    /// `finish`, stopping with `CANCELLED` as soon as `cancel` is set (the window's Cancel).
+    pub fn finish_until(self, client_id: &str, client_secret: &str, endpoints: &Endpoints, wait: Duration, cancel: &AtomicBool) -> Result<GoogleAccount, String> {
         self.listener.set_nonblocking(true).map_err(|e| e.to_string())?;
         let start = Instant::now();
         let mut stream = loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(CANCELLED.into());
+            }
             match self.listener.accept() {
                 Ok((s, _)) => break s,
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && start.elapsed() < wait => std::thread::sleep(Duration::from_millis(100)),
@@ -208,7 +216,10 @@ impl SignIn {
         }
         let Some(code) = param("code") else {
             reply(&mut stream, "Google sign-in was cancelled. Nothing was saved.");
-            return Err(format!("Google sign-in was cancelled ({}).", param("error").unwrap_or_default()));
+            return Err(match param("error").unwrap_or_default().as_str() {
+                "access_denied" => "You declined access in the browser.".into(),
+                e => format!("Google sign-in was cancelled ({e})."),
+            });
         };
         let v: Value = agent()
             .post(&endpoints.token)
@@ -217,9 +228,29 @@ impl SignIn {
             .into_json()
             .map_err(|e| e.to_string())?;
         let refresh = v.get("refresh_token").and_then(Value::as_str).ok_or("Google sent no lasting sign-in (refresh token).")?;
+        // A client in Testing: Google says when the sign-in ends (7 days).
+        let ends_at = v.get("refresh_token_expires_in").and_then(Value::as_i64).map(|s| chrono::Utc::now().timestamp() + s);
         reply(&mut stream, "Signed in. You can close this tab and go back to Gallery Syncher.");
-        Ok(GoogleAccount { client_id: client_id.into(), client_secret: client_secret.into(), refresh_token: refresh.into(), email: String::new() })
+        Ok(GoogleAccount { client_id: client_id.into(), client_secret: client_secret.into(), refresh_token: refresh.into(), email: String::new(), ends_at })
     }
+}
+
+/// What `SignIn::finish_until` returns when it was cancelled.
+pub const CANCELLED: &str = "The Google sign-in was cancelled.";
+
+/// What `Google::token` says when Google refuses the refresh token (it ended, or was revoked).
+pub const ENDED: &str = "The Google sign-in has ended. Sign in again.";
+
+/// Whether an error from Google means the sign-in has ended, so the user must sign in again.
+pub fn is_ended(error: &str) -> bool {
+    error == ENDED
+}
+
+/// Cancels the app's access at Google (signing out): the refresh token and every access token made from it stop
+/// working. <https://developers.google.com/identity/protocols/oauth2/native-app#tokenrevoke>
+pub fn revoke(token: &str, endpoints: &Endpoints) -> Result<(), String> {
+    agent().post(&endpoints.revoke).send_form(&[("token", token)]).map_err(explain)?;
+    Ok(())
 }
 
 /// A signed-in Google account: hands out access tokens, renewing them from the refresh token.
@@ -246,7 +277,7 @@ impl Google {
             .post(&self.endpoints.token)
             .send_form(&[("client_id", self.account.client_id.as_str()), ("client_secret", &self.account.client_secret), ("refresh_token", &self.account.refresh_token), ("grant_type", "refresh_token")])
             .map_err(|e| match explain(e) {
-                m if m.contains("invalid_grant") => "The Google sign-in has ended. Sign in again in Google Account….".to_string(),
+                m if m.contains("invalid_grant") || m.contains("expired or revoked") => ENDED.to_string(),
                 m => m,
             })?
             .into_json()
@@ -473,7 +504,9 @@ mod tests {
         assert_eq!(c, GoogleClient { client_id: "123-abc.apps.googleusercontent.com".into(), client_secret: "GOCSPX-test".into(), project_id: "my-photos".into() });
         let web = desktop.replace("installed", "web");
         assert!(read_client(&web).unwrap_err().contains("Desktop app"), "a Web client can't use the loopback sign-in");
-        assert!(read_client("not json").unwrap_err().contains("isn't a Google OAuth client file"));
+        assert_eq!(read_client(&web).unwrap_err(), "This is a \"Web application\" client. Import a Desktop app client (step 6 of the guide).");
+        assert_eq!(read_client("not json").unwrap_err(), "This isn't a Google client file.");
+        assert_eq!(read_client(r#"{"something":"else"}"#).unwrap_err(), "This isn't a Google client file.");
         assert!(read_client(r#"{"installed":{"client_id":"x"}}"#).unwrap_err().contains("client_secret"));
         assert!(read_client(r#"{"type":"service_account"}"#).unwrap_err().contains("service account"));
     }
@@ -527,7 +560,107 @@ mod tests {
     }
 
     fn account() -> GoogleAccount {
-        GoogleAccount { client_id: "cid".into(), client_secret: "secret".into(), refresh_token: "refresh".into(), email: String::new() }
+        GoogleAccount { client_id: "cid".into(), client_secret: "secret".into(), refresh_token: "refresh".into(), ..Default::default() }
+    }
+
+    fn endpoints(url: &str) -> Endpoints {
+        Endpoints { auth: url.into(), token: format!("{url}/token"), revoke: format!("{url}/revoke"), photos: url.into(), drive: url.into() }
+    }
+
+    /// Plays the browser: comes back to the sign-in's loopback address with a code, as Google does.
+    fn come_back(url: &str, extra: &str) -> std::thread::JoinHandle<String> {
+        let param = |k: &str| url.split(['?', '&']).find_map(|kv| kv.strip_prefix(&format!("{k}="))).unwrap().to_string();
+        let redirect = param("redirect_uri").replace("%3A", ":").replace("%2F", "/");
+        let back = format!("{redirect}/?state={}{extra}", param("state"));
+        std::thread::spawn(move || {
+            let mut s = std::net::TcpStream::connect(back.trim_start_matches("http://").split('/').next().unwrap()).unwrap();
+            let path = &back[back.find("/?").unwrap()..];
+            write!(s, "GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+            let mut out = String::new();
+            let _ = s.read_to_string(&mut out);
+            out
+        })
+    }
+
+    #[test]
+    fn signing_out_revokes_the_token_at_google() {
+        let (url, h) = fake(vec!["{}"]);
+        revoke("the-refresh-token", &endpoints(&url)).unwrap();
+        let seen = h.join().unwrap();
+        assert!(seen[0].starts_with("POST /revoke"), "{}", seen[0]);
+        assert!(seen[0].ends_with("token=the-refresh-token"), "{}", seen[0]);
+        assert_eq!(Endpoints::default().revoke, "https://oauth2.googleapis.com/revoke");
+    }
+
+    #[test]
+    fn a_waiting_sign_in_can_be_cancelled() {
+        let s = SignIn::start("cid", &Endpoints::default()).unwrap();
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let c = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            c.store(true, Ordering::Relaxed);
+        });
+        let start = Instant::now();
+        let e = s.finish_until("cid", "secret", &Endpoints::default(), Duration::from_secs(60), &cancel).unwrap_err();
+        assert!(start.elapsed() < Duration::from_secs(5), "stopped at once");
+        assert_eq!(e, CANCELLED);
+    }
+
+    #[test]
+    fn a_time_limited_sign_in_keeps_when_it_ends() {
+        let (url, h) = fake(vec![r#"{"access_token":"at","expires_in":3599,"refresh_token":"rt","refresh_token_expires_in":604799}"#]);
+        let ep = endpoints(&url);
+        let s = SignIn::start("cid", &ep).unwrap();
+        let browser = come_back(&s.url, "&code=c1");
+        let a = s.finish("cid", "secret", &ep, Duration::from_secs(10)).unwrap();
+        assert!(browser.join().unwrap().contains("Signed in"));
+        let now = chrono::Utc::now().timestamp();
+        let ends = a.ends_at.expect("Google said when the sign-in ends");
+        assert!((ends - (now + 604799)).abs() < 5, "{ends} vs {now}");
+        assert_eq!(a.refresh_token, "rt");
+        h.join().unwrap();
+        // Without the field (a published client), the sign-in lasts: no end is kept.
+        let (url, h) = fake(vec![r#"{"access_token":"at","refresh_token":"rt2"}"#]);
+        let ep = endpoints(&url);
+        let s = SignIn::start("cid", &ep).unwrap();
+        let browser = come_back(&s.url, "&code=c2");
+        assert_eq!(s.finish("cid", "secret", &ep, Duration::from_secs(10)).unwrap().ends_at, None);
+        browser.join().unwrap();
+        h.join().unwrap();
+        // Old vaults have no such field.
+        let old: GoogleAccount = serde_json::from_str(r#"{"client_id":"c","client_secret":"s","refresh_token":"r"}"#).unwrap();
+        assert_eq!(old.ends_at, None);
+    }
+
+    #[test]
+    fn declining_in_the_browser_is_said_plainly() {
+        let s = SignIn::start("cid", &Endpoints::default()).unwrap();
+        let browser = come_back(&s.url, "&error=access_denied");
+        let e = s.finish("cid", "secret", &Endpoints::default(), Duration::from_secs(10)).unwrap_err();
+        browser.join().unwrap();
+        assert_eq!(e, "You declined access in the browser.");
+    }
+
+    #[test]
+    fn a_refused_refresh_token_means_the_sign_in_has_ended() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut c, _) = l.accept().unwrap();
+            let mut got = Vec::new();
+            let mut buf = [0u8; 4096];
+            while !String::from_utf8_lossy(&got).contains("grant_type=refresh_token") {
+                let n = c.read(&mut buf).unwrap();
+                got.extend_from_slice(&buf[..n]);
+            }
+            let body = r#"{"error":"invalid_grant","error_description":"Token has been expired or revoked."}"#;
+            write!(c, "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        });
+        let e = Google::new(account(), endpoints(&url)).token().unwrap_err();
+        assert!(is_ended(&e), "{e}");
+        assert_eq!(e, ENDED);
+        assert!(!is_ended("Google didn't answer (timeout)."));
     }
 
     #[test]
@@ -539,7 +672,7 @@ mod tests {
             r#"{"id":"alb-new","title":"Beach 2019"}"#,
             r#"{"newMediaItemResults":[{"uploadToken":"upload-token-1","status":{"message":"Success"},"mediaItem":{"id":"item-1"}}]}"#,
         ]);
-        let ep = Endpoints { auth: url.clone(), token: format!("{url}/token"), photos: url.clone(), drive: url.clone() };
+        let ep = endpoints(&url);
         let dest = GooglePhotosDestination::new(Google::new(account(), ep));
         let d = tempfile::tempdir().unwrap();
         let file = d.path().join("IMG_1.jpg");
@@ -573,7 +706,7 @@ mod tests {
             r#"{"id":"alb-trip"}"#,
             r#"{"newMediaItemResults":[{"mediaItem":{"id":"item-9"}}]}"#,
         ]);
-        let ep = Endpoints { auth: url.clone(), token: format!("{url}/token"), photos: url.clone(), drive: url.clone() };
+        let ep = endpoints(&url);
         let mut dest = GooglePhotosDestination::new(Google::new(account(), ep));
         dest.one_album = Some("Trip".into());
         let d = tempfile::tempdir().unwrap();
@@ -598,7 +731,7 @@ mod tests {
             "PK\u{3}\u{4}x",
             r#"{"files":[{"id":"f1","name":"takeout-20261101T000000Z-001.zip","size":"5"}]}"#,
         ]);
-        let ep = Endpoints { auth: url.clone(), token: format!("{url}/token"), photos: url.clone(), drive: url.clone() };
+        let ep = endpoints(&url);
         let g = Google::new(account(), ep);
         let d = tempfile::tempdir().unwrap();
         let p = Arc::new(AtomicU64::new(0));
