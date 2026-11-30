@@ -23,3 +23,10 @@
   - [x] Mac
   - [x] Linux
   - [x] Windows
+- [x] 2026-11-30 (Mac, Linux, Windows, found in testing): `scripts/check.sh` said a machine passed "(0 tests)" when no test ran on it. It now fails and says so. #PR
+  - [x] Mac
+  - [x] Linux
+  - [x] Windows
+- [x] 2026-11-30 (Linux, Windows, found in testing): `scripts/check.sh` tested the Mac only, so a change that broke the Linux or Windows code could be merged. It now runs the tests and clippy on all three, through Master Control. #PR
+  - [x] Linux
+  - [x] Windows

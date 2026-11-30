@@ -115,7 +115,7 @@ Every version builds from this repository with Rust (rustup).
 
 ```sh
 macos/scripts/build.sh --install   # builds dist/Gallery Syncher.app and copies it to /Applications
-scripts/check.sh                   # tests, clippy, gitleaks and cargo audit
+scripts/check.sh                   # gitleaks, cargo audit, then tests and clippy on the Mac, Linux and Windows
 ```
 
 **Linux** (a Flatpak; the script installs `org.flatpak.Builder` and the freedesktop 25.08 SDK for your account if
