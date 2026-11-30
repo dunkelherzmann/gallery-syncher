@@ -21,7 +21,7 @@ findings fnd_1–17).
   command line (spec 5); `app/tests/cli.rs` runs the binary. `app/src/ui.rs` + `theme.rs`: the window (Folder,
   Google Takeout, Immich sources). `app/tests/window.rs`: kittest, snapshots in `app/tests/snapshots`
   (`UPDATE_SNAPSHOTS=true` after an approved change), copies in `target/pictures/`; tests set HOME to a test folder.
-- Tests: `scripts/check.sh` (gitleaks, cargo audit, tests, clippy). Live tests (`core/tests/live_*.rs`) use the test
+- Tests: `scripts/check.sh` (gitleaks, cargo audit, tests and clippy on the Mac, Linux and Windows; `check.sh mac` for the Mac alone). Live tests (`core/tests/live_*.rs`) use the test
   server from untracked `scripts/hosts.env`; they skip without it. The server keeps every run's uploads, so a live test
   must not depend on what is (or isn't) already there: `live_albums` picks a year no photo on the server has.
 - Server quirk: with `sidecarData`, don't send the `filename` field (the server checks the sidecar's type against it).
@@ -89,7 +89,7 @@ findings fnd_1–17).
   or the call fails as if GNOME weren't there.
 - A new field in the vault's `Secrets` is lost if an older build of the app is open: it reads the vault without the
   field and drops it on its next save. Have Herbert quit the app before a newer CLI writes the vault, then install.
-- The Mac's check.sh never compiles `cfg(windows)`/`cfg(target_os = "linux")` code (e.g. `core/tests/live_routes.rs`): when a
+- `check.sh mac` never compiles `cfg(windows)`/`cfg(target_os = "linux")` code (e.g. `core/tests/live_routes.rs`): when a
   shared function's signature changes, grep every caller in core/ and app/, src and tests.
 - winit 0.30 has file drag and drop on macOS, Windows and X11 only, never Wayland, and picks Wayland whenever
   WAYLAND_DISPLAY is set: so on Linux `window.rs` asks for X11 when DISPLAY is set (GNOME's XWayland, GNOME's title bar). A drop's files all come in one frame on macOS and Windows; kittest drops push to
