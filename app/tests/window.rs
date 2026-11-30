@@ -3,6 +3,9 @@
 //! change). Copies also go to `target/pictures/` for a look. Every test keeps its data in a folder of its own, never
 //! in the app's real one. The live test uses the throwaway test server from `scripts/hosts.env`.
 
+#[path = "../../core/tests/common/repository.rs"]
+mod repository;
+
 use egui_kittest::{kittest::NodeT, kittest::Queryable, Harness};
 use gallery_syncher::ui::{AppState, Check, Command, DestKind, Dialog, GoogleSheet, Phase, ServerState, SourceKind, Work};
 use gs_core::asset::{Asset, Kind, Origin};
@@ -811,6 +814,14 @@ fn the_sign_in_sheet_and_the_unlock_sheet() {
 
 fn saved(name: &str, url: &str, email: &str) -> SavedServer {
     SavedServer { name: name.into(), url: url.into(), email: email.into(), token: "t".into(), trust_self_signed: false, cert_pin: None }
+}
+
+#[test]
+fn about_shows_the_version_this_was_built_as() {
+    let d = folder("about-version");
+    let mut h = window(egui::Theme::Light, d.join("data"), |s| s.dialog = Dialog::About);
+    h.run_ok();
+    shows(&h, &format!("Version {}", repository::version()));
 }
 
 /// The small sheets as Herbert approved them (design/unlock-*, choose-password-*, servers-*, settings-*, about-*,

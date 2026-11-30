@@ -9,7 +9,7 @@
 set -eu
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 ID=org.gallerysyncher.app
-# The app's version, for About (app/build.rs reads it; the Flatpak build has no git history).
+# The app's version, for About (core/build.rs reads it; the Flatpak build has no git history).
 sh "$ROOT/scripts/version.sh" > "$ROOT/version.txt"
 cd "$ROOT/linux"
 for ref in org.flatpak.Builder org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08 org.freedesktop.Sdk.Extension.rust-stable//25.08; do

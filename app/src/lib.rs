@@ -11,7 +11,7 @@ pub mod ui;
 pub mod window;
 
 pub const APP_NAME: &str = "Gallery Syncher";
-pub const VERSION: &str = env!("GS_VERSION");
+pub use gs_core::VERSION;
 pub const TAGLINE: &str = "Moves photos and videos, with their metadata, between a folder, Immich, iCloud Photos and Google Photos.";
 pub const AUTHOR: &str = "dunkelherzmann";
 pub const ICON_PNG: &[u8] = include_bytes!("../assets/icon-256.png");

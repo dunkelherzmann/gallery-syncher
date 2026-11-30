@@ -1,5 +1,8 @@
 //! Gallery Syncher's core: sources, destinations and the transfer between them (SPECIFICATION.md).
 
+/// The version this was built as (core/build.rs): About, the command line, AI assistants and servers are told this one.
+pub const VERSION: &str = env!("GS_VERSION");
+
 pub mod albums;
 pub mod apple_export;
 pub mod asset;
