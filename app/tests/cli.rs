@@ -1,6 +1,9 @@
 //! The command line, run as the real binary with a private data folder. The live test uses the throwaway test
 //! server from `scripts/hosts.env` and is skipped without it.
 
+#[path = "../../core/tests/common/repository.rs"]
+mod repository;
+
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -391,6 +394,7 @@ fn live_albums_and_the_mcp_server_answer_from_the_test_server() {
     };
     let init = ask(serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } } }));
     assert_eq!(init["result"]["serverInfo"]["name"], "gallery-syncher");
+    assert_eq!(init["result"]["serverInfo"]["version"], repository::version());
     let call = ask(serde_json::json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "suggest_albums", "arguments": {} } }));
     assert_ne!(call["result"]["isError"], true, "{call}");
     assert!(call["result"]["structuredContent"]["result"].is_array());

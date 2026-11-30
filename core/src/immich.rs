@@ -84,7 +84,7 @@ fn agent(tls: Option<Arc<Pinned>>) -> ureq::Agent {
         .timeout_connect(Duration::from_secs(10))
         .timeout_read(Duration::from_secs(120))
         .timeout_write(Duration::from_secs(600))
-        .user_agent(&format!("GallerySyncher/{}", env!("CARGO_PKG_VERSION")));
+        .user_agent(&format!("GallerySyncher/{}", crate::VERSION));
     if let Some(pinned) = tls {
         let config = rustls::ClientConfig::builder().dangerous().with_custom_certificate_verifier(pinned).with_no_client_auth();
         b = b.tls_config(Arc::new(config));
