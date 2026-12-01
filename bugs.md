@@ -30,5 +30,5 @@
 - [x] 2026-11-30 (Linux, Windows, found in testing): `scripts/check.sh` tested the Mac only, so a change that broke the Linux or Windows code could be merged. It now runs the tests and clippy on all three, through Master Control. #4
   - [x] Linux
   - [x] Windows
-- [x] **Listing an iCloud folder on Windows may download its online-only files** (*found in testing* 2026-12-01, by the Reviewer's trial; reproduced on Windows with placeholder files in a temporary folder). Windows. `core/src/media_date.rs` skipped online-only files only on the Mac, and a photo's preview (`core/src/thumb.rs`) read the whole file when Windows had no thumbnail. Online-only files now give no date, and a preview never downloads them. #PR
+- [x] **Listing an iCloud folder on Windows may download its online-only files** (*found in testing* 2026-12-01, by the Reviewer's trial; reproduced on Windows with placeholder files in a temporary folder). Windows. `core/src/media_date.rs` skipped online-only files only on the Mac, and a photo's preview (`core/src/thumb.rs`) read the whole file when Windows had no thumbnail. Online-only files now give no date, and a preview never downloads them. #6
   - [x] Windows
