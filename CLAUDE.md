@@ -76,6 +76,8 @@ findings fnd_1–17).
   Style: Herbert's icon references (`herberts-preferences/references/app-icons`, design.md rule 5); Designer passed.
 
 ## Traps (egui and kittest)
+- Windows: the window tests crash now and then (0xc0000005) in AMD's driver, `atio6axx.dll` at offset 7e3ab6 (2026-11-29 and 2026-12-01). Check
+  the module in the Application event log before calling a crash that one; if it is, run the check again.
 - Inside a sheet (`modal`), `ui.with_layout(Layout::right_to_left(..))` takes all the height left, which is last
   frame's sheet height, so the sheet never shrinks: button rows use `button_row` (fixed height).
 - egui stops clicks behind a sheet but a hover-only widget's hover text can still show through when the sheet

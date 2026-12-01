@@ -11,15 +11,11 @@ use std::path::Path;
 /// files), a movie's (kept in UTC) in this computer's time zone. `None` when the file has none or can't be read.
 pub fn read(path: &Path) -> Option<NaiveDateTime> {
     // A file iCloud keeps only online: reading it would download it, so it waits until it is sent.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     if online_only(path) {
         return None;
     }
     let meta = std::fs::metadata(path).ok()?;
-    #[cfg(target_os = "macos")]
-    if std::os::macos::fs::MetadataExt::st_flags(&meta) & 0x4000_0000 != 0 {
-        return None;
-    }
     let end = meta.len();
     let mut f = File::open(path).ok()?;
     let mut head = [0u8; 12];
@@ -34,6 +30,18 @@ pub fn read(path: &Path) -> Option<NaiveDateTime> {
         }
         _ => None,
     }
+}
+
+/// True for a file kept online only (iCloud Drive and other cloud folders; "dataless"): reading it would download it.
+/// A link is judged by the file it leads to.
+#[cfg(target_os = "macos")]
+pub(crate) fn online_only(path: &Path) -> bool {
+    const SF_DATALESS: u32 = 0x4000_0000;
+    #[cfg(test)]
+    if tests::STUBBED.with_borrow(|s| s.as_deref() == Some(path)) {
+        return true;
+    }
+    std::fs::metadata(path).is_ok_and(|m| std::os::macos::fs::MetadataExt::st_flags(&m) & SF_DATALESS != 0)
 }
 
 /// True for a file kept online only (iCloud for Windows, OneDrive, offline storage): reading it would download it.
@@ -286,9 +294,22 @@ fn heif_exif(f: &mut File, start: u64, end: u64) -> Option<NaiveDateTime> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use chrono::{NaiveDate, TimeZone, Utc};
+
+    // Only macOS itself can mark a file dataless, so a test names the one file that counts as it, on its own thread.
+    #[cfg(target_os = "macos")]
+    thread_local! { pub(crate) static STUBBED: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) }; }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_online_only_file_gives_no_date() {
+        let (_d, p) = write(&exif("2019:08:03 10:20:30", ""));
+        assert_eq!(read(&p), Some(when()));
+        STUBBED.set(Some(p.clone()));
+        assert_eq!(read(&p), None);
+    }
 
     fn when() -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2019, 8, 3).unwrap().and_hms_opt(10, 20, 30).unwrap()

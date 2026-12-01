@@ -208,7 +208,8 @@ end, ☰. Below it:
   (EXIF's date taken for photos, the movie header's for videos; files iCloud keeps only online aren't opened for
   it), else the capture date the source knows (Takeout's JSON, Photos, Immich), else the file's modified time.
   Clicking a heading sorts by that column (again turns the order round), as do View → Sort by … and ⌃⌥⌘1–4
-  (Ctrl+Alt+1–4 off the Mac); the order is remembered. Select All and Deselect All, and Retry Failed.
+  (Ctrl+Alt+1–4 off the Mac); the order is remembered. A row's hover preview never downloads a file kept online only:
+  on the Mac it shows none, on Windows the thumbnail Windows has. Select All and Deselect All, and Retry Failed.
 - **Footer:** overall progress, speed, time left, and, from the left, Start / Pause / Clear / Cancel (Clear empties the list and forgets the source; the destination stays).
 - **☰ menu:** Servers…, Google Account…, Settings…, Back Up App Data…, Restore App Data…, Help, About. Help's
   shortcut is ⌘? on the Mac and F1 on Linux and Windows, as their own apps have it.
