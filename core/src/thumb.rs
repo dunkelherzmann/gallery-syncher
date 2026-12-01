@@ -128,6 +128,10 @@ mod system {
     }
 
     pub fn file(path: &Path, kind: Kind) -> Option<Picture> {
+        // Drawing a file kept online only would download it.
+        if crate::media_date::online_only(path) {
+            return None;
+        }
         autoreleasepool(|_| match kind {
             Kind::Photo => {
                 let url = CFURL::from_file_path(path)?;
@@ -598,6 +602,17 @@ mod tests {
     }
 
     /// Windows draws both itself (the shell's thumbnails), the video with Media Foundation.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_online_only_file_gives_no_picture() {
+        for (name, kind) in [("sample.jpg", Kind::Photo), ("sample.mp4", Kind::Video)] {
+            let a = asset(Origin::File(fixture(name)), name, kind);
+            assert!(picture(&a, None).is_some(), "{name} has a picture");
+            crate::media_date::tests::STUBBED.set(Some(fixture(name)));
+            assert!(picture(&a, None).is_none(), "{name} online only: drawing it would download it");
+        }
+    }
+
     #[cfg(windows)]
     #[test]
     fn the_shell_gives_a_photo_and_a_video_frame() {

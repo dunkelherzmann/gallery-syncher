@@ -32,3 +32,5 @@
   - [x] Windows
 - [x] **Listing an iCloud folder on Windows may download its online-only files** (*found in testing* 2026-12-01, by the Reviewer's trial; reproduced on Windows with placeholder files in a temporary folder). Windows. `core/src/media_date.rs` skipped online-only files only on the Mac, and a photo's preview (`core/src/thumb.rs`) read the whole file when Windows had no thumbnail. Online-only files now give no date, and a preview never downloads them. #6
   - [x] Windows
+- [ ] 2026-12-01 (Mac, found in testing): resting the pointer on an online-only file's row (iCloud Drive or another cloud folder, as a Folder source) read the whole file for its preview, which downloads it: `core/src/thumb.rs` had no online-only check on the Mac. Found by reporting test files as online-only to the app's code; no real download was seen. It now shows no preview for such a file. #PR
+  - [ ] Mac
