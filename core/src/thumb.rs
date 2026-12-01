@@ -443,7 +443,8 @@ mod system {
     use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_RESIZETOFIT, SIIGBF_THUMBNAILONLY};
 
     pub fn file(path: &Path, kind: Kind) -> Option<Picture> {
-        shell(path).or_else(|| if kind == Kind::Photo { std::fs::read(path).ok().and_then(|b| decode(&b)) } else { None })
+        // Never read whole when it is kept online only: that would download it.
+        shell(path).or_else(|| if kind == Kind::Photo && !crate::media_date::online_only(path) { std::fs::read(path).ok().and_then(|b| decode(&b)) } else { None })
     }
 
     pub(super) fn shell(path: &Path) -> Option<Picture> {

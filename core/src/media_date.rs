@@ -10,8 +10,12 @@ use std::path::Path;
 /// The capture date inside the file: a photo's as the camera's clock showed it (EXIF has no time zone in most
 /// files), a movie's (kept in UTC) in this computer's time zone. `None` when the file has none or can't be read.
 pub fn read(path: &Path) -> Option<NaiveDateTime> {
+    // A file iCloud keeps only online: reading it would download it, so it waits until it is sent.
+    #[cfg(windows)]
+    if online_only(path) {
+        return None;
+    }
     let meta = std::fs::metadata(path).ok()?;
-    // A file iCloud keeps only online (dataless): reading it would download it, so it waits until it is sent.
     #[cfg(target_os = "macos")]
     if std::os::macos::fs::MetadataExt::st_flags(&meta) & 0x4000_0000 != 0 {
         return None;
@@ -30,6 +34,31 @@ pub fn read(path: &Path) -> Option<NaiveDateTime> {
         }
         _ => None,
     }
+}
+
+/// True for a file kept online only (iCloud for Windows, OneDrive, offline storage): reading it would download it.
+#[cfg(windows)]
+pub(crate) fn online_only(path: &Path) -> bool {
+    use std::os::windows::{ffi::OsStrExt, fs::MetadataExt};
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::{FindClose, FindFirstFileW, WIN32_FIND_DATAW};
+    // The folder's entry first: it is read without opening the file, and it alone carries "recall on open".
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut entry = WIN32_FIND_DATAW::default();
+    let listed = unsafe {
+        FindFirstFileW(PCWSTR(wide.as_ptr()), &mut entry).is_ok_and(|h| {
+            let _ = FindClose(h);
+            recalls(entry.dwFileAttributes)
+        })
+    };
+    // Then the file itself, for a link to an online-only file.
+    listed || std::fs::metadata(path).is_ok_and(|m| recalls(m.file_attributes()))
+}
+
+#[cfg(windows)]
+fn recalls(attributes: u32) -> bool {
+    use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN};
+    attributes & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_OFFLINE).0 != 0
 }
 
 fn u16_at(b: &[u8], i: usize, le: bool) -> Option<u16> {
@@ -263,6 +292,19 @@ mod tests {
 
     fn when() -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2019, 8, 3).unwrap().and_hms_opt(10, 20, 30).unwrap()
+    }
+
+    /// Only Windows itself sets the two recall attributes, so they are checked as numbers here.
+    #[cfg(windows)]
+    #[test]
+    fn each_online_only_attribute_counts_and_the_ordinary_ones_do_not() {
+        for a in [0x0040_0000, 0x0004_0000, 0x1000, 0x0040_0020] {
+            assert!(recalls(a), "{a:#x}");
+        }
+        // Read-only, hidden, archive, normal, reparse point (a link), pinned ("always keep on this device").
+        for a in [0x1, 0x2, 0x20, 0x80, 0x400, 0x0008_0000] {
+            assert!(!recalls(a), "{a:#x}");
+        }
     }
 
     /// A little-endian TIFF: IFD0 with DateTime and a pointer to an Exif IFD holding DateTimeOriginal.
