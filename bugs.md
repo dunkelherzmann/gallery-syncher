@@ -30,3 +30,5 @@
 - [x] 2026-11-30 (Linux, Windows, found in testing): `scripts/check.sh` tested the Mac only, so a change that broke the Linux or Windows code could be merged. It now runs the tests and clippy on all three, through Master Control. #4
   - [x] Linux
   - [x] Windows
+- [ ] **Listing an iCloud folder on Windows may download its online-only files** (*found in testing* 2026-12-01, by the Reviewer's trial; read in the code, not yet reproduced). Windows. `core/src/media_date.rs` skips online-only files only on the Mac.
+  - [ ] Windows
