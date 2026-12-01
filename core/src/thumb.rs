@@ -601,7 +601,6 @@ mod tests {
         assert!(p.width > 0 && p.height > 0 && p.width <= SIDE && p.height <= SIDE);
     }
 
-    /// Windows draws both itself (the shell's thumbnails), the video with Media Foundation.
     #[cfg(target_os = "macos")]
     #[test]
     fn an_online_only_file_gives_no_picture() {
@@ -613,6 +612,7 @@ mod tests {
         }
     }
 
+    /// Windows draws both itself (the shell's thumbnails), the video with Media Foundation.
     #[cfg(windows)]
     #[test]
     fn the_shell_gives_a_photo_and_a_video_frame() {
