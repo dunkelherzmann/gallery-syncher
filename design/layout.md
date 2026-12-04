@@ -20,6 +20,14 @@ beside each PNG). Markers on the pictures match the rows of `references.md`.
 | `settings-*` | Settings… (⌘,): Appearance and where the data is kept |
 | `about-*` | About Gallery Syncher: icon, then name |
 | `help-*` | Gallery Syncher Help (⌘?): five steps and the no-change promise |
+| `auto-albums-menu-*` | Round 5 (pending approval): after a transfer, ☰ open on the new Automatic Albums… item with its hover text |
+| `auto-albums-*` | The Automatic Albums sheet over the finished transfer, Immich's machine learning on: Trips, Events, People, Themes, one trip unticked (pointer on it, hover text), one album made earlier, a typed theme, the theme field |
+| `auto-albums-ml-off-*` | The same sheet when the server's machine learning is off: the notice line, Trips and Events only; the sheet as tall as its content |
+| `auto-albums-making-*` | After Create: "Making 3 of 11…", two albums done, the third in progress, Stop in place of Cancel |
+| `auto-albums-empty-*` | Nothing to suggest: one line and why, Create dimmed |
+| `auto-albums-unreachable-*` | The server can't be reached: the reason and Try Again, Create dimmed |
+| `settings-auto-albums-*` | Settings… with the new Automatic albums section as it starts: a local model found and chosen, the Claude Code command, "connect by address" off (its hover text shown) |
+| `settings-auto-albums-address-*` | The same with "connect by address" ticked: Address and Token with Copy; the pointer on the token's Copy |
 
 ## Main window, top to bottom
 
@@ -74,6 +82,9 @@ Retry Failed ⌘R) · Edit ▸ (Find ⌘F, Select All ⌘A, Deselect All ⇧⌘A
 Back Up App Data… · Restore App Data… · — · Gallery Syncher Help (⌘?) · About Gallery Syncher · — ·
 Quit Gallery Syncher (⌘Q; Linux "Quit" Ctrl+Q, Windows "Exit" with no key of ours: Alt+F4 is the system's)
 
+Round 5 (automatic albums, pending approval): **Automatic Albums… (⇧⌘L)** goes between Google Account… and
+Settings… (`auto-albums-menu`). It is dimmed while signed out, with the reason in its hover text.
+
 The Transfer, Edit and View submenus are new in this round: the spec says every command has a menu item, and
 these carry them. The spec's ☰ list needs them added once Herbert approves.
 
@@ -102,7 +113,8 @@ default one last. Only one sheet shows at a time; esc is the left (or only non-d
 The button row sits the same distance under the last line on every sheet: 32 pt, as on the Sign In sheet (its
 checkbox to its buttons). Every sheet is the Sign In sheet's width (470 pt) except Servers… (600 pt): each of its
 rows holds a URL · email line and two buttons side by side, and at 470 pt the URL and email would break across
-lines. Help's steps and its notice line wrap at the Sign In width.
+lines. Settings… is 600 pt too once it holds Automatic albums (round 5: the commands and the address fit on one
+line), and Automatic Albums… is 780 pt (each row holds a name, a count and five thumbnails). Help's steps and its notice line wrap at the Sign In width.
 
 ### Unlock Saved Servers (at start, when saved servers exist)
 
@@ -166,6 +178,82 @@ centred).
    at the destination."
 4. Done (default).
 
+## Automatic albums (round 5, 2026-11-28, pending approval)
+
+### Automatic Albums… (☰ → Automatic Albums…, ⇧⌘L)
+
+A sheet like the others, hanging from the top of the window, but wider: 780 pt, since each row holds a name, a date
+line, a count and five thumbnails. Its height follows its content (the list, then 32 pt, then the button row, as on
+the small sheets), up to the window's height less a margin (12 pt); past that the list scrolls. With machine
+learning off it is shorter (`auto-albums-ml-off`), with no empty band under the list.
+
+It always covers everything on the server, not only the last transfer: the line under the title gives the server's
+own count (48,903 in the pictures, not the 13,122 of the transfer behind it). Albums planned by an AI app through
+the MCP server are made directly by its `create_albums` tool, marked "Made by Gallery Syncher" like these, and
+never come back to this sheet.
+
+1. Title: Automatic Albums.
+2. One line: "Suggested from the N photos and videos on <server>. Nothing is made until you press Create."
+   (N is everything on the server.)
+3. Only when the server's machine learning is off (`auto-albums-ml-off`), a notice line in the main window's style:
+   "People and themes need machine learning, which is off on <server>. Trips and events come from dates and
+   places." People and Themes are then left out, never shown dimmed. When machine learning is on but the server is
+   still analysing new photos, the same line says "Immich is still analysing N new photos; people and themes may
+   miss them." (not drawn).
+4. The list, grouped in this order: **Trips**, **Events** (busy days, seasons and "on this day" included),
+   **People**, **Themes**. Each group header: a tick box for the whole group (a dash when only some are
+   ticked) · the kind · how many. Each row: tick box (ticked by default) · the album name (bold), with the date
+   range or a short note under it · the photo count (right-aligned) · five small thumbnails (round for people).
+   - An album the app made on an earlier run shows a "Made by Gallery Syncher" tag, the note "Adds to your album"
+     and "+N" (the new photos) as its count: Create adds them to it.
+   - An unticked row's name and count turn grey. Unticking and pressing Create is remembered: a suggestion the user
+     declines, or an album of ours they delete in Immich, isn't offered again.
+   - Double-clicking a name makes it editable in place; ↩ keeps it, esc puts it back.
+   - Under Themes, the theme field: "Add a theme, e.g. …" and Find. Find (or ↩ in the field) runs Immich's smart
+     search and adds the result to Themes as a ticked row noted "Typed by you". Shown only with machine learning on.
+   - While suggestions are worked out, each group shows "Looking…" under its header (not drawn); nothing is sent
+     anywhere except to the Immich server and, when one is chosen in Settings, the local model.
+5. Bottom left: "N of M albums ticked", followed by "names by <model> on this computer" when a local model is
+   chosen in Settings (without one, names come from the places and dates alone).
+6. Cancel · Create (default; dimmed when nothing is ticked).
+7. After Create (`auto-albums-making`): tick boxes are replaced by state icons (done, in progress, waiting dimmed;
+   unticked rows stay empty), the bottom-left line becomes a small bar and "Making 3 of 11…", Cancel becomes **Stop**
+   (stops after the album in progress; those made stay), Create is dimmed. When done the sheet closes and the
+   main window's footer line says "11 albums made in Immich".
+8. Nothing to suggest (`auto-albums-empty`): in the list's place, "No albums to suggest yet." and under it "Trips
+   and events need photos with dates and places; new uploads are looked at next time."; the bottom-left line
+   "Nothing to make"; Create dimmed.
+9. Server not reachable (`auto-albums-unreachable`): in the list's place, an error line with the reason ("Home
+   server can't be reached: the connection timed out.") and Try Again; Create dimmed. A sign-in that expired
+   shows "Sign in to Home server again." with Sign In… in place of Try Again (not drawn).
+
+### Settings… gains "Automatic albums" (`settings-auto-albums`)
+
+Settings grows to the Servers sheet's width (600 pt) so the commands and the address fit on one line; Appearance and
+Data stay as approved, above a separator.
+
+1. Heading: Automatic albums.
+2. Local model (label above: "Local model (Ollama, LM Studio or another on this computer)"): the address field
+   (empty until typed, its placeholder Ollama's `http://localhost:11434`; drawn typed, in the normal text colour)
+   · the model pop-up. The pop-up starts on
+   **None**; its menu holds None, then the models the address reports, vision models marked "sees pictures".
+   Nothing is sent to a model until one is chosen. The line under them: "Ollama found, 3 models. Only album
+   details and small contact sheets go to it.", or what failed ("Nothing answers at this address.").
+3. AI apps (MCP) (label above: "AI apps (MCP): Claude Code, Codex, Antigravity, Gemini CLI and others"): the app
+   pop-up (Claude Code, Codex, Gemini CLI, Antigravity, Other app) · "Run this once in a terminal:" (for Antigravity
+   and Other app: "Add this to the app's MCP settings:"), then the command or settings snippet in a read-only
+   field with Copy; the field wraps a long command over two lines, Copy copies it as one. Claude Code: `claude mcp
+   add gallery-syncher -e GALLERY_SYNCHER_PASSWORD=… -- gallery-syncher mcp`; Codex: `codex mcp add
+   gallery-syncher --env GALLERY_SYNCHER_PASSWORD=… -- gallery-syncher mcp`; Other app: the command `gallery-syncher
+   mcp` with the variable `GALLERY_SYNCHER_PASSWORD`. Under the field: "Put your Administrator Password in place
+   of … before you run it." The path is the installed app's own (the full path when the command isn't on the PATH).
+4. "Let apps that want an address connect from this computer": **off by default** (`settings-auto-albums`), and
+   then nothing listens and the next two rows are hidden. When on (`settings-auto-albums-address`): the app runs
+   `gallery-syncher mcp --http <port>` on 127.0.0.1 only, and shows Address (read-only,
+   `http://127.0.0.1:<port>/mcp`) with Copy and Token (shown as dots) with Copy; apps send the token as the header
+   `Authorization: Bearer <token>`, and a request without it is refused.
+5. Done (default). Changes apply at once.
+
 ## Hover text and shortcuts
 
 | Control | Hover text | Shortcut |
@@ -211,6 +299,26 @@ centred).
 | Settings: Appearance | Follow the system's light or dark look, or always use one. | — |
 | Settings: Data path | Where the app keeps its data. Back Up App Data… in ☰ saves it to one file. | — |
 | Settings / About / Help: Done | Close. | ↩, esc |
+| ☰ Automatic Albums… | Suggest albums for what is on the Immich server: trips, events, people and themes. Nothing is made until you press Create. (Signed out: "Sign in to an Immich server first.") | ⇧⌘L |
+| Albums: group tick box | Tick or untick every album in this group. | — |
+| Albums: row tick box | Make this album. Untick to skip it; it won't be offered again. | Space |
+| Albums: row | How many photos and videos, the places and dates; "Double-click the name to change it." | — |
+| Albums: row name (editing) | Type the album's name. ↩ keeps it, esc puts it back. | ↩ / esc |
+| Albums: "Made by Gallery Syncher" tag | Made by this app on an earlier run; Create adds the new photos to it. | — |
+| Albums: thumbnails | A few of the album's photos. | — |
+| Albums: theme field | Describe what to look for, e.g. "snow in the mountains"; Immich's smart search finds the photos. | — |
+| Albums: Find | Look for this theme and add it to Themes. | ↩ (in the field) |
+| Albums: notice line (machine learning off) | Turn on Smart Search and Facial Recognition in Immich's Administration, Machine Learning settings, then open this again. | — |
+| Albums: Stop (while making) | Stop after the album in progress; the albums already made stay. | esc |
+| Albums: Try Again | Ask the server again. | ↩ |
+| Albums: Cancel / Create | Close without making anything. / Make the ticked albums in Immich, marked "Made by Gallery Syncher". | esc / ↩ |
+| Settings: local model address | Where a local model answers, e.g. Ollama at http://localhost:11434. | — |
+| Settings: model pop-up | The model that names the albums. Nothing is sent until you choose one. | — |
+| Settings: AI app pop-up | Which AI app to connect; the line below changes to suit it. | — |
+| Settings: command Copy | Copy this as one line; put your Administrator Password in place of … and run it once in a terminal (or paste it in the app's MCP settings). | — |
+| Settings: connect by address | Off: nothing listens. On: AI apps on this computer connect with the address and token shown here; nothing outside can reach it. | — |
+| Settings: address Copy | Copy the address for the app's MCP settings. | — |
+| Settings: token Copy | Copy the token. Paste it where the app asks for a token or API key; apps without it are turned away. (Sent as `Authorization: Bearer <token>`.) | — |
 
 ## Google Account sheet (round 6, 2026-11-29, pending approval)
 
