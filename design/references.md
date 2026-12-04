@@ -91,6 +91,49 @@ Findings fnd_7 to fnd_10 are this round's (`.investigation/design-refs.cany`).
 | H2 | Five numbered steps in the order of the window | Asked by Herbert | Ours: each step names the control as it reads on screen. |
 | H3 | Files are never changed or deleted | Asked by Herbert (spec 6) | Take, in the main window's notice-line style (row 15). |
 
+## Automatic albums (round 5, 2026-11-28, pending approval)
+
+Findings fnd_11 to fnd_19 are this round's (`.investigation/design-refs.cany`). Apps studied, and why:
+
+- **Immich web** (source, `web/src/routes/(user)/explore`): the server the albums go to; its Explore page is
+  the closest thing it has to automatic albums.
+- **PhotoPrism** (source, `internal/photoprism/moments.go`): an open-source library that makes albums on its own
+  (Moments) by month, country, state and label.
+- **Apple Photos for Mac** (Apple's published guide): the app Herbert named; Memories and People.
+- **Google Photos** (Google's published help): trips made on their own, suggested groups, live albums of people.
+- **Lightroom Classic** (Adobe's help, by search) and **digiKam** (published docs): rule-based collections and
+  suggested faces you confirm or reject.
+- **JetBrains IDEs' MCP server settings** and **Zed's local-model settings** (published docs): how other apps
+  connect Claude Code, Codex and others, and how they pick a local Ollama model.
+
+| # | Element | From, and why it's proven | Take, change or leave |
+|---|---|---|---|
+| B1 | Automatic Albums… in ☰, opening a sheet (`auto-albums-menu`) | Apple Photos keeps Memories in its own place in the sidebar, apart from the library (fnd_14); Immich has a separate Explore page (fnd_11); conventions 2 and 9 (every command in ☰ with a shortcut) | Change: no sidebar or second mode in a one-task window; a ☰ item opening a sheet, like Servers… and Settings…. |
+| B2 | One sheet that suggests, then creates on Create | Google Photos offers suggested groups to accept (fnd_15); digiKam's suggested faces wait for Confirm (fnd_17); spec 7 ("suggest, then create") | Take. PhotoPrism makes its albums without asking (fnd_13): leave that. |
+| B3 | Suggestions grouped by kind, each group with a tick box and a count | Immich's Explore stacks People, Places, Memories as sections (fnd_11); Apple builds memories around a person, place or event (fnd_14) | Change: four groups in one list (Trips, Events, People, Themes), with a tick box per group so a whole kind is skipped in one click. |
+| B4 | Every row ticked by default | Asked by Herbert (spec 7) | Take. |
+| B5 | Photo count at the row's right | Immich mobile's counts (fnd_1); convention 8 (one figure per row) | Take. Places and the photo/video split go in the row's hover text. |
+| B6 | Five small thumbnails per row, round for people | Immich's Explore: one row of thumbnails per section, people round (fnd_11) | Change: five per album, no "View all"; the sheet is for choosing, not browsing. |
+| B7 | An album made earlier shows "Made by Gallery Syncher" and "+N" new photos | Spec 7 (marked in the description; a later run adds to it); PhotoPrism updates its own moments instead of making new ones (fnd_13) | Ours: none of the apps shows which albums are its own; the tag makes it plain before Create. |
+| B8 | A field to type a theme, with Find | Apple's "Type to Create" (fnd_14); Immich's smart search (fnd_12) | Change: the phrase runs Immich's smart search and adds a Themes row; no movie, no cloud AI. |
+| B9 | A line saying why People and Themes are missing when machine learning is off (`auto-albums-ml-off`) | Immich hides smart-search features silently when it is off (fnd_12); Google Photos needs Face Groups on (fnd_15) | Ours: say why in one line, as the spec asks, rather than hiding without a word. |
+| B10 | "N of M albums ticked" and where the names come from, bottom left | The main window's footer line (row 11) | Take: one line, the model named only when one is used. |
+| B11 | Cancel · Create (default) | Asked by Herbert; the small sheets' button rule | Take. |
+| B12 | A declined or deleted suggestion isn't offered again | PhotoPrism never remakes a deleted moment (fnd_13); digiKam forgets rejections, so they come back (fnd_17) | Take PhotoPrism's way (spec 7). |
+| B14 | After Create, rows turn into done / in progress / waiting, with "Making 3 of 11…" and Stop (`auto-albums-making`) | The main window's rows and footer (rows 9, 11); Transmit's Pause lets running files finish (fnd_5) | Take: the same state icons and line as the transfer list; Stop keeps the albums already made. |
+| B15 | Nothing to suggest: one line and why (`auto-albums-empty`) | Immich's Explore shows one empty line when it has nothing (fnd_11) | Take, with the reason in plain words. |
+| B16 | Server not reachable: the reason and Try Again (`auto-albums-unreachable`) | The Sign In sheet's one-line result (S2, S7) | Take, in the list's place. |
+| B13 | A sidebar of saved smart collections that fill on their own | Lightroom Classic (fnd_16) | Leave: rules and a sidebar are more than one window needs; the albums live in Immich. |
+| C1 | An "Automatic albums" section in Settings (`settings-auto-albums`) | Asked by Herbert; JetBrains keeps its MCP server in Settings (fnd_18) | Take, below Appearance and Data; the sheet widens to 600 pt like Servers. |
+| C2 | The local model's address, Ollama's default as the placeholder | Zed reaches Ollama at an address, localhost:11434 in its example (fnd_19) | Take, empty until typed, so nothing is contacted on its own. |
+| C3 | A model pop-up filled from the address, starting on None | Zed lists the installed models in a drop-down (fnd_19); spec 7 (nothing sent until chosen) | Change: None first and the default; vision models marked "sees pictures". |
+| C4 | A pop-up of AI apps (Claude Code, Codex, Gemini CLI, Antigravity, Other app) | JetBrains lists detected clients, each with its own config (fnd_18) | Change: no auto-configure (it would write other apps' files); the pop-up only changes the line to copy. |
+| C5 | The command to run once, with Copy | JetBrains' Copy Stdio Config (fnd_18) | Take, in a read-only field that wraps; the Administrator Password goes in its place-holder, with one line saying so. |
+| C6 | Connect by address, this computer only, as a tick box, off by default (`settings-auto-albums`, `-address`) | JetBrains asks before letting clients in (fnd_18); spec 7 (127.0.0.1 with a token) | Ours: off by default (decided 2026-11-28), so nothing listens until ticked; on runs `gallery-syncher mcp --http <port>`. |
+| C7 | Address and token, each with Copy | JetBrains' Copy HTTP Stream Config (fnd_18) | Change: the token shown as dots, copied whole, never displayed; apps send it as `Authorization: Bearer`. |
+| C8 | Hover text on Copy saying where the token goes | Convention 9 | Take. |
+
+
 ## Google Account sheet (round 6, 2026-11-29, pending approval)
 
 Findings fnd_20 to fnd_22 are this round's (`.investigation/design-refs.cany`, notes in

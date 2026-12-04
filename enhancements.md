@@ -70,3 +70,5 @@
   - [ ] Mac
   - [ ] Linux
   - [ ] Windows
+- [x] 2026-12-04 (Mac): Requested: "Commit them". The automatic-albums mockups drawn on 2026-11-28 (round 5: Automatic Albums window, its empty, making, menu, ML-off and unreachable states, and Settings' "Automatic albums" section, light and dark) and their notes in design/layout.md and design/references.md, left uncommitted for a week, are now in design/. They're still waiting for his approval before anything is built. #9
+  - [x] Mac
